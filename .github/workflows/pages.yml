@@ -1,0 +1,52 @@
+name: pages
+
+# 公開用リポジトリ（yoshida-kd/refolio）の main が変わったら、site/ と手引き・リファレンス（site/build.sh で
+# HTML にしたもの）を https://yoshida-kd.github.io/refolio/ に出す（Octavo と同じ作り）。main は
+# tools/release.py のコミットでしか変わらないので、ページが変わるのもリリースのときだけ。
+#
+# 開発用の refolio-dev でも同じファイルが動くが、repository の条件で何もしない。
+#
+# 前もって要るもの（公開側のリポジトリで一度だけ）:
+#   Settings > Pages > Source を「GitHub Actions」にする
+#   （gh api -X POST repos/yoshida-kd/refolio/pages -f build_type=workflow）
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    if: github.repository == 'yoshida-kd/refolio'
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install pandoc
+        run: |
+          curl -fsSL -o pandoc.deb https://github.com/jgm/pandoc/releases/download/3.11/pandoc-3.11-1-amd64.deb
+          sudo apt-get install -y ./pandoc.deb
+          pandoc --version | head -1
+      - name: Assemble the site
+        run: |
+          mkdir _site
+          cp -R site/. _site/
+          rm _site/guide.html _site/build.sh _site/*.md
+          sh site/build.sh _site
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+      - id: deployment
+        uses: actions/deploy-pages@v4

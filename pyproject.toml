@@ -1,0 +1,29 @@
+[build-system]
+requires = ["hatchling>=1.21"]
+build-backend = "hatchling.build"
+
+[project]
+name = "refolio"
+dynamic = ["version"]
+description = "Turn scans of bound books (flatbed or overhead) into clean, searchable PDFs, without changing a glyph."
+readme = "README.md"
+requires-python = ">=3.10"
+license = "MIT"
+dependencies = ["numpy", "opencv-python-headless>=4.8,<5", "pypdfium2>=4.30"]
+
+[project.optional-dependencies]
+test = ["pytest"]
+
+[project.scripts]
+refolio = "refolio.cli:main"
+
+[tool.hatch.version]
+path = "refolio/__init__.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["refolio"]
+
+[tool.hatch.build.targets.sdist]
+# only what builds and tests the package: not the extension (node_modules), work/, notes or samples
+include = ["/refolio", "/tests", "/README.md", "/LICENSE", "/THIRD_PARTY_NOTICES.md", "/pyproject.toml"]
+exclude = ["**/__pycache__"]

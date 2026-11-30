@@ -1,0 +1,42 @@
+name: tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+# 自動で実行するのは公開リポジトリ（yoshida-kd/refolio）だけ（Octavo・Priorwork と同じ）。非公開の refolio-dev では
+# Actions の時間を使わないよう、手で実行したときだけ動く。だからマージする前に、手元でテストを通しておく。
+
+jobs:
+  pytest:
+    if: github.repository == 'yoshida-kd/refolio' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ['3.10', '3.12', '3.13']
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: ${{ matrix.python-version }}
+      - run: python -m pip install -e ".[test]"
+      - run: python -m pytest -q
+
+  extension:
+    if: github.repository == 'yoshida-kd/refolio' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: vscode-extension
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+      - run: npm ci
+      - run: node scripts/fetch-uv.mjs linux-x64
+      - run: npx vsce package --pre-release --target linux-x64 -o refolio-test.vsix
+      # the output rules (src/output.ts, compiled by the packaging above), run with node
+      - run: python3 -m pip install --quiet pytest && cd .. && python3 -m pytest -q tests/test_extension_output.py

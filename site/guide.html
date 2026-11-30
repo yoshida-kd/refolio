@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="$lang$">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- 手引きとリファレンスのページのテンプレート（pandoc。Octavo と同じ作り）。site/build.sh が組む。
+     slug はページのフォルダー名（quickstart / guide / scanning / reference）。 -->
+<title>$pagetitle$</title>
+<meta name="description" content="$description$">
+<link rel="alternate" hreflang="en" href="${root}${slug}/">
+<link rel="alternate" hreflang="ja" href="${root}ja/${slug}/">
+<link rel="alternate" hreflang="x-default" href="${root}${slug}/">
+$if(en)$
+<script>
+/* 日本語のブラウザで英語版を開いたときだけ日本語版へ移す。外へは何も送らない。
+   言語のリンクを押した人は、その選択を覚えて、そちらに従う。 */
+(function () {
+  try {
+    document.addEventListener('click', function (e) {
+      var a = e.target.closest && e.target.closest('a[data-lang]');
+      if (a) localStorage.setItem('refolio-lang', a.getAttribute('data-lang'));
+    });
+    var chosen = localStorage.getItem('refolio-lang');
+    var l = chosen || (navigator.languages && navigator.languages[0]) || navigator.language || '';
+    if (/^ja\b/i.test(l)) location.replace('../ja/${slug}/' + location.hash);
+  } catch (e) {}
+})();
+</script>
+$else$
+<script>
+/* 言語のリンクを押したら、その選択を覚える（英語版はそれに従って移らなくなる）。 */
+document.addEventListener('click', function (e) {
+  try {
+    var a = e.target.closest && e.target.closest('a[data-lang]');
+    if (a) localStorage.setItem('refolio-lang', a.getAttribute('data-lang'));
+  } catch (err) {}
+});
+</script>
+$endif$
+<link rel="icon" href="${root}icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="${root}style.css">
+</head>
+<body class="guide">
+
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="$home$">
+      <img src="${root}icon.svg" width="28" height="28" alt="">
+      Refolio
+    </a>
+    <nav>
+$if(en)$
+      <a href="${root}guide/"$if(nav_guide)$ aria-current="page"$endif$>Guide</a>
+      <a href="${root}scanning/"$if(nav_scanning)$ aria-current="page"$endif$>Scanning tips</a>
+      <span class="nav-end">
+        <a class="icon" href="https://github.com/yoshida-kd/refolio" title="GitHub" aria-label="GitHub"><svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg></a>
+        <a class="lang" href="${root}ja/${slug}/" hreflang="ja" lang="ja" data-lang="ja" title="日本語" aria-label="日本語">JA</a>
+      </span>
+$else$
+      <a href="${root}ja/guide/"$if(nav_guide)$ aria-current="page"$endif$>手引き</a>
+      <a href="${root}ja/scanning/"$if(nav_scanning)$ aria-current="page"$endif$>スキャンの取り方</a>
+      <span class="nav-end">
+        <a class="icon" href="https://github.com/yoshida-kd/refolio" title="GitHub" aria-label="GitHub"><svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg></a>
+        <a class="lang" href="${root}${slug}/" hreflang="en" lang="en" data-lang="en" title="English" aria-label="English">EN</a>
+      </span>
+$endif$
+    </nav>
+  </div>
+</header>
+
+<div class="wrap doc">
+  <!-- 目次は2つ: 広い画面では横に並べ、狭い画面では閉じた折りたたみにする（スクリプトなしで） -->
+  <nav class="toc toc-side" aria-label="$toclabel$">
+    <p class="toc-label">$toclabel$</p>
+$toc$
+  </nav>
+  <details class="toc toc-fold">
+    <summary>$toclabel$</summary>
+$toc$
+  </details>
+  <main class="content">
+$body$
+  </main>
+</div>
+
+$if(en)$
+<footer>
+  <div class="wrap">
+    <nav class="sitemap" aria-label="Site map">
+      <div><h2>Get started</h2>
+        <a href="${root}quickstart/">Quick guide</a></div>
+      <div><h2>Guides</h2>
+        <a href="${root}guide/">Guide</a>
+        <a href="${root}scanning/">Scanning tips</a></div>
+      <div><h2>For AI assistants</h2>
+        <a href="${root}reference/">Reference</a></div>
+      <div><h2>Refolio</h2>
+        <a href="https://marketplace.visualstudio.com/items?itemName=yoshida-kd.refolio">VS Code extension</a>
+        <a href="https://pypi.org/project/refolio/">PyPI</a>
+        <a href="https://github.com/yoshida-kd/refolio">Source</a>
+        <a href="https://github.com/yoshida-kd/refolio/blob/main/vscode-extension/CHANGELOG.md">Changes</a>
+        <a href="https://github.com/yoshida-kd/refolio/issues">Issues</a></div>
+    </nav>
+    <p class="colophon">Refolio · MIT License · by <a href="https://github.com/yoshida-kd">yoshida-kd</a></p>
+  </div>
+</footer>
+$else$
+<footer>
+  <div class="wrap">
+    <nav class="sitemap" aria-label="サイトマップ">
+      <div><h2>はじめる</h2>
+        <a href="${root}ja/quickstart/">クイックガイド</a></div>
+      <div><h2>手引き</h2>
+        <a href="${root}ja/guide/">手引き</a>
+        <a href="${root}ja/scanning/">スキャンの取り方</a></div>
+      <div><h2>AI アシスタント向け</h2>
+        <a href="${root}ja/reference/">リファレンス</a></div>
+      <div><h2>Refolio</h2>
+        <a href="https://marketplace.visualstudio.com/items?itemName=yoshida-kd.refolio">VS Code 拡張機能</a>
+        <a href="https://pypi.org/project/refolio/">PyPI</a>
+        <a href="https://github.com/yoshida-kd/refolio">ソース</a>
+        <a href="https://github.com/yoshida-kd/refolio/blob/main/vscode-extension/CHANGELOG.md">変更履歴</a>
+        <a href="https://github.com/yoshida-kd/refolio/issues">Issue</a></div>
+    </nav>
+    <p class="colophon">Refolio · MIT ライセンス · <a href="https://github.com/yoshida-kd">yoshida-kd</a></p>
+  </div>
+</footer>
+$endif$
+
+</body>
+</html>

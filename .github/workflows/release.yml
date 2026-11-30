@@ -1,0 +1,120 @@
+name: release
+
+# 公開用リポジトリ（yoshida-kd/refolio）に v<CLI の版> のタグが push されたら、CLI を PyPI に、拡張機能を
+# VS Code Marketplace に出し、GitHub Release を作る。タグは refolio-dev 側の tools/release.py が作る（1版＝1コミット）。
+# CLI がβ版（0.1.0b1 など）なら、拡張はプレリリースとして出る（Marketplace は major.minor.patch しか受けないので、
+# 拡張の版は 0.1.0、入れる CLI の版は package.json の refolioCli）。
+#
+# 拡張は OS ごと（同梱の uv が OS ごとに違う）。β版は linux-x64 だけ（macOS・Windows はまだ確かめていない）。
+#
+# 開発用の refolio-dev でも同じファイルが動くが、repository の条件で何もしない。
+#
+# 前もって要るもの（公開側のリポジトリの Settings と、各サービスで）:
+#   - PyPI: Trusted Publishing（pending publisher）に このリポジトリ / release.yml / 環境 pypi を登録
+#   - Marketplace: publisher yoshida-kd（Octavo で作ってある）の管理ページで Trusted Publishing に
+#     このリポジトリ / release.yml を登録（Azure DevOps の全組織向け PAT は 2027-01-27 に使えなくなるため）
+#   - 環境 pypi（Settings → Environments）
+
+on:
+  push:
+    tags: ['v*']
+
+jobs:
+  check:
+    if: github.repository == 'yoshida-kd/refolio'
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      ext: ${{ steps.v.outputs.ext }}
+      pre: ${{ steps.v.outputs.pre }}
+    steps:
+      - uses: actions/checkout@v5
+      - id: v
+        name: The tag is the CLI's version, and the extension goes with it
+        run: |
+          py=$(sed -n 's/^__version__ = "\(.*\)"/\1/p' refolio/__init__.py)
+          ext=$(node -p "require('./vscode-extension/package.json').version")
+          cli=$(node -p "require('./vscode-extension/package.json').refolioCli")
+          tag="${GITHUB_REF_NAME#v}"
+          echo "tag=$tag refolio=$py extension=$ext refolioCli=$cli"
+          test "$tag" = "$py" && test "$cli" = "$py"
+          case "$py" in "$ext"*) ;; *) echo "extension $ext does not go with $py"; exit 1;; esac
+          if [ "$py" = "$ext" ]; then pre=false; else pre=true; fi
+          echo "version=$tag" >> "$GITHUB_OUTPUT"
+          echo "ext=$ext" >> "$GITHUB_OUTPUT"
+          echo "pre=$pre" >> "$GITHUB_OUTPUT"
+
+  pypi:
+    needs: check
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions:
+      id-token: write          # Trusted Publishing（トークンを置かない）
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - run: python3 -m pip install --quiet build && python3 -m build
+      - uses: pypa/gh-action-pypi-publish@release/v1
+      - uses: actions/upload-artifact@v6
+        with:
+          name: dist
+          path: dist/*
+
+  marketplace:
+    needs: check
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write          # Marketplace の Trusted Publishing
+    strategy:
+      matrix:
+        target: [linux-x64]
+    defaults:
+      run:
+        working-directory: vscode-extension
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+      - run: npm ci
+      - run: node scripts/fetch-uv.mjs ${{ matrix.target }}
+      - name: Package
+        run: |
+          pre=""; [ "${{ needs.check.outputs.pre }}" = "true" ] && pre="--pre-release"
+          npx vsce package $pre --target ${{ matrix.target }} -o refolio-${{ matrix.target }}-${{ needs.check.outputs.version }}.vsix
+      # Trusted Publishing（GitHub の OIDC。トークンを置かない）。publisher yoshida-kd の管理ページに
+      # このリポジトリ / release.yml を登録してある。vsce 4 以上が要る
+      - name: Publish to the Marketplace
+        run: |
+          pre=""; [ "${{ needs.check.outputs.pre }}" = "true" ] && pre="--pre-release"
+          npx vsce publish --oidc $pre --packagePath refolio-${{ matrix.target }}-${{ needs.check.outputs.version }}.vsix
+      - uses: actions/upload-artifact@v6
+        with:
+          name: vsix-${{ matrix.target }}
+          path: vscode-extension/*.vsix
+
+  github-release:
+    needs: [check, pypi, marketplace]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v7
+        with:
+          path: out
+          merge-multiple: true
+      # 本文は CHANGELOG のその版の節（拡張の版の見出し）
+      - name: Create the release with the wheel, sdist and .vsix attached
+        env:
+          GH_TOKEN: ${{ github.token }}
+          V: ${{ needs.check.outputs.version }}
+          E: ${{ needs.check.outputs.ext }}
+          PRE: ${{ needs.check.outputs.pre }}
+        run: |
+          awk -v e="## $E" 'index($0, e) == 1 {on=1; next} /^## / {on=0} on' vscode-extension/CHANGELOG.md > notes.md
+          flag=""; [ "$PRE" = "true" ] && flag="--prerelease"
+          gh release create "$GITHUB_REF_NAME" out/* --repo "$GITHUB_REPOSITORY" --title "Refolio $V" --notes-file notes.md $flag

@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Refolio</title>
+<meta name="description" content="Refolio: 製本された本のスキャンを、字の形を変えずに、見やすく検索できる PDF にする。見開きを喉元で分け、傾き・反り・影を直し、一冊を一つの体裁にそろえる。">
+<link rel="alternate" hreflang="en" href="../">
+<link rel="alternate" hreflang="ja" href="./">
+<script>
+/* 言語のリンクを押した人の選択を覚える（英語版の自動切り替えが、それを尊重する）。外へは何も送らない。 */
+document.addEventListener('click', function (e) {
+  try {
+    var a = e.target.closest && e.target.closest('a[data-lang]');
+    if (a) localStorage.setItem('refolio-lang', a.getAttribute('data-lang'));
+  } catch (x) {}
+});
+</script>
+<link rel="icon" href="../icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="./">
+      <img src="../icon.svg" width="28" height="28" alt="">
+      Refolio
+    </a>
+    <nav>
+      <a href="guide/">手引き</a>
+      <a href="scanning/">スキャンの取り方</a>
+      <span class="nav-end">
+        <a class="icon" href="https://github.com/yoshida-kd/refolio" title="GitHub" aria-label="GitHub"><svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg></a>
+        <a class="lang" href="../" hreflang="en" lang="en" data-lang="en" title="English" aria-label="English">EN</a>
+      </span>
+    </nav>
+  </div>
+</header>
+
+<main>
+<div class="hero">
+  <div class="wrap">
+    <h1>Refolio</h1>
+    <p class="tagline">本のスキャンを、読みやすい PDF に</p>
+    <p class="lead">見開きを喉元で分け、傾き・反り・綴じ目の影を直し、一冊を一つの体裁にそろえます。<strong>β版</strong>です。</p>
+    <div class="actions">
+      <a class="button primary" href="https://marketplace.visualstudio.com/items?itemName=yoshida-kd.refolio">VS Code 拡張をインストール</a>
+      <a class="button secondary" href="quickstart/">クイックガイド</a>
+    </div>
+  </div>
+</div>
+
+<section id="install" class="install alt">
+  <div class="wrap">
+    <h2>インストール</h2>
+    <p><a href="https://marketplace.visualstudio.com/items?itemName=yoshida-kd.refolio">VS Code 拡張機能</a>を入れて <strong>準備する</strong> を押せば、必要なものがすべて入ります。</p>
+  </div>
+</section>
+
+<section>
+  <div class="wrap">
+    <h2>処理の前と後</h2>
+    <figure class="figure">
+      <img src="../images/before-after.jpg" width="1400" height="488"
+           alt="左: スキャナーで取った見開き。傾いていて、喉元に黒い影があり、外側に他の頁の縁が写っている。右: Refolio が分けた2頁。白い紙に、文字の塊が同じ位置に並んでいる">
+    </figure>
+  </div>
+</section>
+
+<section class="alt">
+  <div class="wrap">
+    <h2>できること</h2>
+    <div class="features">
+      <div class="feature">
+        <h3>見開きを喉元で分ける</h3>
+        <p>綴じ目の影の中まで印刷された字を切らずに、2頁に分けます。1頁ずつ取ったスキャンもそのまま使えます。</p>
+      </div>
+      <div class="feature">
+        <h3>傾きと喉元の反り</h3>
+        <p>傾きを直し、喉元に向かって曲がる行をまっすぐにして、細くつぶれた字の幅を戻します。反りが目に見える頁だけを直します。</p>
+      </div>
+      <div class="feature">
+        <h3>一冊を一つの体裁に</h3>
+        <p>本全体で一つの定型の用紙（A6〜A3、B6〜B4、レター）を選び、文字の塊がどの頁でも同じ位置に来るように置きます。</p>
+      </div>
+      <div class="feature">
+        <h3>影・紙・縁を消す</h3>
+        <p>綴じ目の影を消し、紙を白にしてざらつきを均します。スキャナーの黒い地や、頁の外側に写り込んだ他の頁の縁も消します。</p>
+      </div>
+      <div class="feature">
+        <h3>フォルダごとまとめて</h3>
+        <p>フォルダを右クリックすれば、中の PDF を順に変換します。変換済みのものは飛ばせるので、スキャンを足すたびに続きから変換できます。</p>
+      </div>
+      <div class="feature">
+        <h3>置き場所と名前を選べる</h3>
+        <p>結果を元の PDF の隣に置くか、「out」のようなフォルダや決まったフォルダにまとめるかを、サイドバーで選べます。名前の付け方も決められます。</p>
+      </div>
+      <div class="feature">
+        <h3>手元の機械だけで</h3>
+        <p>処理はすべてお使いの機械の中で行い、スキャンを外に送りません。元のスキャンは上書きせず、結果を隣に置きます。</p>
+      </div>
+      <div class="feature">
+        <h3>AI アシスタントにも頼める</h3>
+        <p>Claude Code などの AI アシスタントに「この PDF を Refolio で読みやすくして」と頼むこともできます。</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+</main>
+
+<footer>
+  <div class="wrap">
+    <nav class="sitemap" aria-label="サイトマップ">
+      <div><h2>はじめる</h2>
+        <a href="quickstart/">クイックガイド</a></div>
+      <div><h2>手引き</h2>
+        <a href="guide/">手引き</a>
+        <a href="scanning/">スキャンの取り方</a></div>
+      <div><h2>AI アシスタント向け</h2>
+        <a href="reference/">リファレンス</a></div>
+      <div><h2>Refolio</h2>
+        <a href="https://marketplace.visualstudio.com/items?itemName=yoshida-kd.refolio">VS Code 拡張機能</a>
+        <a href="https://pypi.org/project/refolio/">PyPI</a>
+        <a href="https://github.com/yoshida-kd/refolio">ソース</a>
+        <a href="https://github.com/yoshida-kd/refolio/blob/main/vscode-extension/CHANGELOG.md">変更履歴</a>
+        <a href="https://github.com/yoshida-kd/refolio/issues">Issue</a></div>
+    </nav>
+    <p class="colophon">Refolio · MIT ライセンス · <a href="https://github.com/yoshida-kd">yoshida-kd</a></p>
+  </div>
+</footer>
+
+</body>
+</html>

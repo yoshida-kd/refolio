@@ -1,0 +1,245 @@
+{
+  "name": "refolio",
+  "displayName": "Refolio",
+  "description": "%extension.description%",
+  "version": "0.1.1",
+  "refolioCli": "0.1.1b1",
+  "publisher": "yoshida-kd",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/yoshida-kd/refolio"
+  },
+  "homepage": "https://yoshida-kd.github.io/refolio/",
+  "bugs": {
+    "url": "https://github.com/yoshida-kd/refolio/issues"
+  },
+  "icon": "media/icon.png",
+  "galleryBanner": {
+    "color": "#c40000",
+    "theme": "dark"
+  },
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Other",
+    "Visualization"
+  ],
+  "keywords": [
+    "scan",
+    "pdf",
+    "book scanner",
+    "ScanSnap",
+    "OCR"
+  ],
+  "activationEvents": [
+    "onStartupFinished",
+    "onCustomEditor:refolio.pdf"
+  ],
+  "main": "./out/extension.js",
+  "l10n": "./l10n",
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "refolio",
+          "title": "Refolio",
+          "icon": "media/refolio.svg"
+        }
+      ]
+    },
+    "views": {
+      "refolio": [
+        {
+          "id": "refolio.main",
+          "name": "%view.main.name%"
+        }
+      ]
+    },
+    "commands": [
+      {
+        "command": "refolio.make",
+        "title": "%command.make.title%",
+        "category": "Refolio",
+        "icon": "$(file-pdf)"
+      },
+      {
+        "command": "refolio.makeFolder",
+        "title": "%command.makeFolder.title%",
+        "category": "Refolio",
+        "icon": "$(files)"
+      },
+      {
+        "command": "refolio.setOutputFolder",
+        "title": "%command.setOutputFolder.title%",
+        "category": "Refolio"
+      },
+      {
+        "command": "refolio.setOutputName",
+        "title": "%command.setOutputName.title%",
+        "category": "Refolio"
+      },
+      {
+        "command": "refolio.toggleSuperResolution",
+        "title": "%command.toggleSuperResolution.title%",
+        "category": "Refolio"
+      },
+      {
+        "command": "refolio.toggleTextLayer",
+        "title": "%command.toggleTextLayer.title%",
+        "category": "Refolio"
+      },
+      {
+        "command": "refolio.setQuality",
+        "title": "%command.setQuality.title%",
+        "category": "Refolio"
+      },
+      {
+        "command": "refolio.setup",
+        "title": "%command.setup.title%",
+        "category": "Refolio",
+        "icon": "$(tools)"
+      },
+      {
+        "command": "refolio.doctor",
+        "title": "%command.doctor.title%",
+        "category": "Refolio"
+      },
+      {
+        "command": "refolio.doctorGpu",
+        "title": "%command.doctorGpu.title%",
+        "category": "Refolio"
+      },
+      {
+        "command": "refolio.showDocs",
+        "title": "%command.showDocs.title%",
+        "category": "Refolio",
+        "icon": "$(book)"
+      },
+      {
+        "command": "refolio.refresh",
+        "title": "%command.refresh.title%",
+        "category": "Refolio",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "refolio.openResult",
+        "title": "%command.openResult.title%",
+        "category": "Refolio",
+        "icon": "$(go-to-file)"
+      }
+    ],
+    "menus": {
+      "view/title": [
+        {
+          "command": "refolio.make",
+          "when": "view == refolio.main",
+          "group": "navigation@1"
+        },
+        {
+          "command": "refolio.makeFolder",
+          "when": "view == refolio.main",
+          "group": "navigation@1"
+        },
+        {
+          "command": "refolio.refresh",
+          "when": "view == refolio.main",
+          "group": "navigation@2"
+        }
+      ],
+      "explorer/context": [
+        {
+          "command": "refolio.make",
+          "when": "resourceExtname == .pdf",
+          "group": "7_modification"
+        },
+        {
+          "command": "refolio.makeFolder",
+          "when": "explorerResourceIsFolder",
+          "group": "7_modification"
+        }
+      ],
+      "editor/title/context": [
+        {
+          "command": "refolio.make",
+          "when": "resourceExtname == .pdf"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "refolio.openResult",
+          "when": "false"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "Refolio",
+      "properties": {
+        "refolio.command": {
+          "type": "string",
+          "default": "",
+          "markdownDescription": "%config.command%"
+        },
+        "refolio.installFrom": {
+          "type": "string",
+          "default": "",
+          "markdownDescription": "%config.installFrom%"
+        },
+        "refolio.quality": {
+          "type": "number",
+          "default": 80,
+          "minimum": 30,
+          "maximum": 100,
+          "markdownDescription": "%config.quality%"
+        },
+        "refolio.outputFolder": {
+          "type": "string",
+          "default": "",
+          "markdownDescription": "%config.outputFolder%"
+        },
+        "refolio.outputName": {
+          "type": "string",
+          "default": "{name}.refolio",
+          "markdownDescription": "%config.outputName%"
+        },
+        "refolio.textLayer": {
+          "type": "boolean",
+          "default": false,
+          "markdownDescription": "%config.textLayer%"
+        },
+        "refolio.superResolution": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "%config.superResolution%"
+        }
+      }
+    },
+    "customEditors": [
+      {
+        "viewType": "refolio.pdf",
+        "displayName": "%customEditor.pdf%",
+        "selector": [
+          {
+            "filenamePattern": "*.pdf"
+          }
+        ],
+        "priority": "option"
+      }
+    ]
+  },
+  "scripts": {
+    "vscode:prepublish": "npm run compile && node scripts/copy-pdfjs.mjs && node --check media/preview.js",
+    "compile": "tsc -p ./",
+    "watch": "tsc -watch -p ./",
+    "fetch-uv": "node scripts/fetch-uv.mjs",
+    "package": "vsce package"
+  },
+  "devDependencies": {
+    "@types/node": "^20.11.0",
+    "@types/vscode": "^1.85.0",
+    "@vscode/vsce": "^4.1.1",
+    "pdfjs-dist": "4.0.379",
+    "typescript": "^5.4.0"
+  }
+}

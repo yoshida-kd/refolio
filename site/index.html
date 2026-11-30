@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Refolio</title>
+<meta name="description" content="Refolio turns scans of bound books into clean, searchable PDFs without changing a glyph: spreads split at the gutter, skew, page curl and binding shadow corrected, one layout for the whole book.">
+<link rel="alternate" hreflang="en" href="./">
+<link rel="alternate" hreflang="ja" href="ja/">
+<link rel="alternate" hreflang="x-default" href="./">
+<script>
+/* Send a Japanese browser to the Japanese page, unless the reader chose a language with the EN/JA link.
+   Nothing is sent anywhere. */
+(function () {
+  try {
+    document.addEventListener('click', function (e) {
+      var a = e.target.closest && e.target.closest('a[data-lang]');
+      if (a) localStorage.setItem('refolio-lang', a.getAttribute('data-lang'));
+    });
+    var chosen = localStorage.getItem('refolio-lang');
+    var l = chosen || (navigator.languages && navigator.languages[0]) || navigator.language || '';
+    if (/^ja\b/i.test(l)) location.replace('ja/' + location.hash);
+  } catch (e) {}
+})();
+</script>
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="./">
+      <img src="icon.svg" width="28" height="28" alt="">
+      Refolio
+    </a>
+    <nav>
+      <a href="guide/">Guide</a>
+      <a href="scanning/">Scanning tips</a>
+      <span class="nav-end">
+        <a class="icon" href="https://github.com/yoshida-kd/refolio" title="GitHub" aria-label="GitHub"><svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg></a>
+        <a class="lang" href="ja/" hreflang="ja" lang="ja" data-lang="ja" title="日本語" aria-label="日本語">JA</a>
+      </span>
+    </nav>
+  </div>
+</header>
+
+<main>
+<div class="hero">
+  <div class="wrap">
+    <h1>Refolio</h1>
+    <p class="tagline">Scans of bound books, made readable</p>
+    <p class="lead">Spreads split at the gutter; skew, page curl and binding shadow corrected; one layout for the whole book. <strong>Beta.</strong></p>
+    <div class="actions">
+      <a class="button primary" href="https://marketplace.visualstudio.com/items?itemName=yoshida-kd.refolio">Install the VS Code extension</a>
+      <a class="button secondary" href="quickstart/">Quick guide</a>
+    </div>
+  </div>
+</div>
+
+<section id="install" class="install alt">
+  <div class="wrap">
+    <h2>Install</h2>
+    <p>Install the <a href="https://marketplace.visualstudio.com/items?itemName=yoshida-kd.refolio">VS Code extension</a> and press <strong>Set up</strong>; it installs everything it needs.</p>
+  </div>
+</section>
+
+<section>
+  <div class="wrap">
+    <h2>Before and after</h2>
+    <figure class="figure">
+      <img src="images/before-after.jpg" width="1400" height="488"
+           alt="Left: a spread as it came off the scanner, tilted, with a dark binding shadow and the edges of other pages beside it. Right: the two pages Refolio made, on white paper, with the text block in the same place">
+    </figure>
+  </div>
+</section>
+
+<section class="alt">
+  <div class="wrap">
+    <h2>What it does</h2>
+    <div class="features">
+      <div class="feature">
+        <h3>Splits spreads at the gutter</h3>
+        <p>Spreads are split into two pages without cutting text printed into the binding shadow. Page-by-page scans work as they are.</p>
+      </div>
+      <div class="feature">
+        <h3>Skew and page curl</h3>
+        <p>Pages are straightened; lines that bend towards the spine are made straight and squeezed glyphs get their width back — only where the curl is visible.</p>
+      </div>
+      <div class="feature">
+        <h3>One layout for the book</h3>
+        <p>One standard paper size for the whole book (A6–A3, B6–B4, Letter), with the text block in the same place on every page.</p>
+      </div>
+      <div class="feature">
+        <h3>Shadow, paper and edges</h3>
+        <p>The binding shadow goes, the paper turns white and its grain is smoothed. The scanner's black ground and the edges of other pages beside the page are removed.</p>
+      </div>
+      <div class="feature">
+        <h3>A whole folder at once</h3>
+        <p>Right-click a folder to make every PDF in it, one after another. PDFs made before can be skipped, so adding scans and running it again picks up where it left off.</p>
+      </div>
+      <div class="feature">
+        <h3>Your folders, your names</h3>
+        <p>Put the results beside the scans, in a folder such as “out”, or all in one folder — chosen in the sidebar, along with how they are named.</p>
+      </div>
+      <div class="feature">
+        <h3>On your machine</h3>
+        <p>Everything runs locally; scans are never sent anywhere. The scan is never overwritten: the result is written beside it.</p>
+      </div>
+      <div class="feature">
+        <h3>Ask an AI assistant</h3>
+        <p>You can also ask an AI assistant such as Claude Code to “make this PDF readable with Refolio”.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+</main>
+
+<footer>
+  <div class="wrap">
+    <nav class="sitemap" aria-label="Site map">
+      <div><h2>Get started</h2>
+        <a href="quickstart/">Quick guide</a></div>
+      <div><h2>Guides</h2>
+        <a href="guide/">Guide</a>
+        <a href="scanning/">Scanning tips</a></div>
+      <div><h2>For AI assistants</h2>
+        <a href="reference/">Reference</a></div>
+      <div><h2>Refolio</h2>
+        <a href="https://marketplace.visualstudio.com/items?itemName=yoshida-kd.refolio">VS Code extension</a>
+        <a href="https://pypi.org/project/refolio/">PyPI</a>
+        <a href="https://github.com/yoshida-kd/refolio">Source</a>
+        <a href="https://github.com/yoshida-kd/refolio/blob/main/vscode-extension/CHANGELOG.md">Changes</a>
+        <a href="https://github.com/yoshida-kd/refolio/issues">Issues</a></div>
+    </nav>
+    <p class="colophon">Refolio · MIT License · by <a href="https://github.com/yoshida-kd">yoshida-kd</a></p>
+  </div>
+</footer>
+
+</body>
+</html>

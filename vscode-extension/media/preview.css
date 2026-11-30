@@ -1,0 +1,103 @@
+/* Octavo のプレビュー。VS Code のテーマ色をそのまま使う。 */
+html, body { height: 100%; margin: 0; }
+body {
+  display: flex; flex-direction: column;
+  background: var(--vscode-editor-background);
+  color: var(--vscode-foreground);
+  font-family: var(--vscode-font-family);
+  font-size: var(--vscode-font-size);
+}
+#bar {
+  display: flex; align-items: center; gap: 6px;
+  padding: 4px 8px; flex: none;
+  border-bottom: 1px solid var(--vscode-panel-border, rgba(128,128,128,.35));
+  background: var(--vscode-editorWidget-background, transparent);
+}
+#spacer { flex: 1 1 auto; }
+#label, #pages { opacity: .75; font-size: .9em; }
+#bar button {
+  border: none; border-radius: 3px; padding: 2px 8px; cursor: pointer;
+  color: var(--vscode-button-secondaryForeground, var(--vscode-foreground));
+  background: var(--vscode-button-secondaryBackground, rgba(128,128,128,.18));
+}
+#bar button:hover { background: var(--vscode-button-secondaryHoverBackground, rgba(128,128,128,.3)); }
+#bar.busy #label::after {
+  content: ' …'; opacity: .7;
+}
+#view { flex: 1 1 auto; overflow: auto; padding: 10px 0 24px; }
+#pages-host { display: flex; flex-direction: column; align-items: center; gap: 10px; }
+/* ページは常に白地で出す（暗いテーマでも紙は紙） */
+#pages-host .page {
+  position: relative; flex: none;
+  background: #fff; box-shadow: 0 1px 6px rgba(0,0,0,.35);
+}
+#pages-host canvas { display: block; }
+/* 文字の層（pdf.js の text layer。pdf_viewer.css の必要なところだけ）。
+   文字は透明で、選択したところだけ色が付く */
+.textLayer {
+  position: absolute; inset: 0; overflow: hidden; line-height: 1;
+  text-align: initial; opacity: 1; text-size-adjust: none; forced-color-adjust: none;
+  transform-origin: 0 0; z-index: 1;
+}
+.textLayer span, .textLayer br {
+  color: transparent; position: absolute; white-space: pre;
+  cursor: text; transform-origin: 0% 0%;
+}
+.textLayer .markedContent { top: 0; height: 0; }
+.textLayer ::selection { background: rgba(0, 100, 255, .3); }
+.textLayer .endOfContent { display: block; position: absolute; inset: 100% 0 0; z-index: -1; cursor: default; user-select: none; }
+/* リンクの層（文字の層より上） */
+.linkLayer { position: absolute; inset: 0; z-index: 2; pointer-events: none; }
+.linkLayer a { position: absolute; pointer-events: auto; cursor: pointer; }
+.linkLayer a:hover { background: rgba(255, 210, 0, .18); }
+/* しおり */
+#outline {
+  display: none; position: absolute; right: 8px; top: 34px; z-index: 5;
+  max-height: 70%; overflow: auto; min-width: 220px; max-width: 60%;
+  flex-direction: column; padding: 4px 0;
+  background: var(--vscode-editorWidget-background, #252526);
+  border: 1px solid var(--vscode-editorWidget-border, rgba(128,128,128,.4));
+  box-shadow: 0 2px 8px rgba(0,0,0,.35);
+}
+#outline.on { display: flex; }
+#outline button {
+  border: none; background: transparent; text-align: left; cursor: pointer;
+  padding: 3px 10px; color: var(--vscode-foreground); font: inherit;
+}
+#outline button:hover { background: var(--vscode-list-hoverBackground, rgba(128,128,128,.2)); }
+#message {
+  display: none; flex: none; max-height: 45%; overflow: auto;
+  white-space: pre-wrap; padding: 10px 14px;
+  font-family: var(--vscode-editor-font-family, monospace);
+  font-size: .9em;
+  border-top: 2px solid var(--vscode-editorError-foreground, #e51400);
+  background: var(--vscode-inputValidation-errorBackground, rgba(229,20,0,.12));
+}
+#message.on { display: block; }
+/* 分析が古いときの帯（ボタンで実行する） */
+#stale {
+  display: none; flex: none; align-items: center; gap: 10px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--vscode-editorWarning-foreground, #cca700);
+  background: var(--vscode-inputValidation-warningBackground, rgba(204,167,0,.15));
+}
+#stale.on { display: flex; }
+#stale-text { flex: 1 1 auto; }
+#stale-run {
+  flex: none; border: none; border-radius: 3px; padding: 3px 10px; cursor: pointer;
+  color: var(--vscode-button-foreground);
+  background: var(--vscode-button-background);
+}
+#stale-run:hover { background: var(--vscode-button-hoverBackground); }
+#stale-mark {
+  flex: none; border: none; border-radius: 3px; padding: 3px 10px; cursor: pointer;
+  color: var(--vscode-button-secondaryForeground, var(--vscode-foreground));
+  background: var(--vscode-button-secondaryBackground, rgba(128,128,128,.2));
+}
+#stale-mark:hover { background: var(--vscode-button-secondaryHoverBackground, rgba(128,128,128,.3)); }
+#stale-close {
+  flex: none; border: none; background: none; cursor: pointer; padding: 0 4px;
+  color: var(--vscode-foreground); font-size: 16px; line-height: 1;
+}
+
+#follow.on { background: var(--vscode-button-background); color: var(--vscode-button-foreground); }
