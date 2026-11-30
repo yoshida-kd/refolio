@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.2 (pre-release) — refolio 0.1.2b1
+
+- Glyphs deep in the binding shadow at the spine are kept at every resolution: at 400 dpi and below the first glyphs
+  of a line could be wiped, and at 600 dpi grey grain was left in the fold.
+- Page curl: glyphs at the spine are no longer stretched where they are not squeezed (a deep shadow alone stretched
+  them up to 1.7 times and smeared them).
+- "Set up" is called セットアップ in Japanese, as in Octavo.
+
 ## 0.1.1 (pre-release) — refolio 0.1.1b1
 
 Replaces 0.1.0 / refolio 0.1.0b1, which were withdrawn. Same features; the extension is now published with Trusted

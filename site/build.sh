@@ -29,7 +29,7 @@ page "$here/quickstart.md" "$out/quickstart/index.html" en "Refolio quick guide"
   "From installing Refolio to your first readable PDF in four steps: install the extension, set up, make the PDF, check it." \
   "Contents" "../" "../" quickstart
 page "$here/quickstart.ja.md" "$out/ja/quickstart/index.html" ja "Refolio クイックガイド" \
-  "Refolio を入れてから、最初の読みやすい PDF ができるまでの4つの手順。拡張機能を入れる、準備する、PDF を作る、確かめる。" \
+  "Refolio を入れてから、最初の読みやすい PDF ができるまでの4つの手順。拡張機能を入れる、セットアップする、PDF を作る、確かめる。" \
   "目次" "../../" "../" quickstart
 page "$here/scanning.md" "$out/scanning/index.html" en "Scanning tips" \
   "How to scan or copy a bound book for the best result with Refolio: press the gutter flat, thick books page by page, lighter copies." \

@@ -83,18 +83,21 @@ def _shade_scale(small, m, ch, spine, sc, reach=.3, max_s=2.5, k=None):
           if .7 * ch <= st[i, 3] <= 1.4 * ch and .2 * ch <= st[i, 2] <= 1.6 * ch]
     if k is not None:
         s = np.clip(1 + k * u, 1, max_s).astype(np.float32)
-        return cv2.resize(s.reshape(1, -1), (int(w * sc), 1), interpolation=cv2.INTER_LINEAR).ravel(), float(k)
+        return cv2.resize(s.reshape(1, -1), (int(w * sc), 1), interpolation=cv2.INTER_LINEAR).ravel(), float(k), 0
     if len(ok) < 30:
-        return np.ones(int(w * sc), np.float32), 0.0
+        return np.ones(int(w * sc), np.float32), 0.0, 0
     xs = np.array([o[0] for o in ok]); rs = np.array([o[1] for o in ok])
     xi = np.clip(xs.astype(int), 0, w - 1)
     typical = np.median(rs[u[xi] == 0]) if (u[xi] == 0).sum() >= 20 else np.median(rs)
     sel = u[xi] > .2
     if sel.sum() < 8:
-        return np.ones(int(w * sc), np.float32), 0.0
+        return np.ones(int(w * sc), np.float32), 0.0, int(sel.sum())
     k = float(np.clip(np.median((typical / rs[sel] - 1) / u[xi][sel]), 0, 1))
     s = np.clip(1 + k * u, 1, max_s).astype(np.float32)
-    return cv2.resize(s.reshape(1, -1), (int(w * sc), 1), interpolation=cv2.INTER_LINEAR).ravel(), k
+    return cv2.resize(s.reshape(1, -1), (int(w * sc), 1), interpolation=cv2.INTER_LINEAR).ravel(), k, int(sel.sum())
+
+
+FIT_MIN = 20     # glyphs in the shadow (u > .2) that make the shadow fit trustworthy enough to go below k_min
 
 
 def dewarp(gray, spine, scale=2, stretch=True, method="glyphs", k=None, k_min=0.0, vertical=True):
@@ -118,14 +121,18 @@ def dewarp(gray, spine, scale=2, stretch=True, method="glyphs", k=None, k_min=0.
     if not stretch:
         s = np.ones(W, np.float32)
     elif method == "shade":
-        s, info["k"] = _shade_scale(small, m, ch, spine, scale, k=k)
+        s, info["k"], _ = _shade_scale(small, m, ch, spine, scale, k=k)
     elif method == "both":
         # the larger of the two per column: the shadow reaches the last glyphs at the spine, the glyphs catch a page
-        # whose shadow fit fails; k_min: the least amount on the shadow
+        # whose shadow fit fails; k_min: the least amount on the shadow, only where too few glyphs in the shadow were
+        # measured to fit it (FIT_MIN). Where enough were and they are not squeezed, the deep shadow is lighting, not
+        # a turned page: forcing k_min stretched them up to 1.7x and smeared them (2009 last spread, 0.1.1b1 trial
+        # 2026-11-30: fit 0.07 on 20+ glyphs, k_min 0.5)
         s1 = _horizontal_scale(m, ch, small.shape[1], spine, scale)
-        s2, kf = _shade_scale(small, m, ch, spine, scale, k=k)
-        if k is None and kf < k_min:
-            s2, kf = _shade_scale(small, m, ch, spine, scale, k=k_min)
+        s2, kf, nfit = _shade_scale(small, m, ch, spine, scale, k=k)
+        info["k_fit"], info["k_glyphs"] = kf, nfit
+        if k is None and kf < k_min and nfit < FIT_MIN:
+            s2, kf, _ = _shade_scale(small, m, ch, spine, scale, k=k_min)
         info["k"] = kf
         n = min(len(s1), len(s2))
         s = np.maximum(s1[:n], s2[:n])

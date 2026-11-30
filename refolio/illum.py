@@ -24,6 +24,24 @@ def background(gray, char_px=None, vertical=False):
     return cv2.GaussianBlur(bg, (0, 0), k / 2)
 
 
+# view/clean estimate the paper on the page scaled to about this many rows (a half of a spread at 300 dpi): at 600 dpi
+# the closing picked the bright grains of the paper and read the fold's paper too bright, so it stayed as grey grain;
+# at 400 dpi and below the same page read it right. One scale for every resolution keeps the result the same
+# (2009 last spread, 0.1.1b1 trial 2026-11-30: grey grain at 600 dpi, the first glyphs at the spine wiped at 400/300)
+PAPER_ROWS = 2500
+
+
+def paper_bg(gray, char_px=None):
+    """The paper brightness for view/clean: background(vertical=True) on the page scaled to PAPER_ROWS rows."""
+    h, w = gray.shape[:2]
+    s = h / PAPER_ROWS
+    if s <= 1.2:
+        return background(gray, char_px, vertical=True)
+    small = cv2.resize(gray, (round(w / s), round(h / s)), interpolation=cv2.INTER_AREA)
+    b = background(small, char_px / s if char_px else None, vertical=True)
+    return cv2.resize(b, (w, h), interpolation=cv2.INTER_LINEAR)
+
+
 def flatten(gray, char_px=None, white=245, floor=40, vertical=False):
     """gray / background * white. floor: the darkest background we trust (deeper gutter is left as is: there is
     no paper signal left to recover, and boosting it would only amplify noise)."""
@@ -80,6 +98,7 @@ def normalise(gray, bg, lo=40, hi=90):
 # the first ones a black smear (test book 2009 19-20, 2026-11-29: 進 栄 穂 / 総括班); with this they stay whole, at
 # the cost of a mottled grey paper there. The user found it "not bad" on that page (2026-11-29).
 SOFT = (1.3, 2.0, 25, 215)
+NEAR_MARGIN = 15
 
 
 def view(gray, char_px=None, black=70, white=205, deep=80, gamma=.9, offset=True, soft=SOFT):
@@ -88,7 +107,7 @@ def view(gray, char_px=None, black=70, white=205, deep=80, gamma=.9, offset=True
     to `deep` at gain >= 2; 80 since normalise keeps the ink black there: 40 left the paper texture as dark specks
     in the fold and the top corner, 110 began to fade the last glyphs at the spine, test book 2009 11-28). Every step is per pixel and monotonic at each place: coordinates and glyph outlines do
     not move, only faint marks lighter than the local white point disappear. soft: see SOFT (None: off)."""
-    bg = background(gray, char_px, vertical=True).astype(np.float32)
+    bg = paper_bg(gray, char_px).astype(np.float32)
     gain = 245 / np.maximum(bg, 40)
     f = normalise(gray, bg) if offset else np.clip(gray.astype(np.float32) * gain, 0, 255)
     return _tone(f, gain, black, white, deep, gamma, soft)
@@ -101,7 +120,7 @@ def clean(gray, h=12, char_px=None, paper=False):
     multiply back: the result still has its shadow (illum.view and the brightness map work on it as before).
     paper=True also wipes the grain away from the glyphs (glyph_area): glyph pixels stay exactly those of paper=False,
     the rest of the paper is smoothed strongly (11-25: the user asked to remove the grain without changing glyphs)."""
-    bg = np.maximum(background(gray, char_px, vertical=True).astype(np.float32), 40)
+    bg = np.maximum(paper_bg(gray, char_px).astype(np.float32), 40)
     n = np.clip(gray.astype(np.float32) / bg * 245, 0, 255).astype(np.uint8)
     d = cv2.fastNlMeansDenoising(n, None, h=h, templateWindowSize=7, searchWindowSize=15)
     if paper:
@@ -140,12 +159,21 @@ def _tone(f, gain, black=70, white=205, deep=80, gamma=.9, soft=SOFT):
         return hard
     gentle = _curve(f, (1 - t) * black + t * sb, (1 - t) * hi + t * sw, gamma)
     # only around glyphs: on bare paper in the fold the gentle curve shows the paper texture as grey mottle
-    # (test book 2009 26). Near glyphs = within a few strokes of what the steep curve leaves dark
+    # (test book 2009 26). Near glyphs = within a few strokes of marks darker than the white point by NEAR_MARGIN on
+    # the lightly smoothed page, or left dark by the steep curve. Glyphs in the deep shadow that the steep curve
+    # pushes past its lowered white point are found too (they were wiped at 400 dpi and below: 2009 last spread,
+    # 2026-11-30); the fold itself and rules (long and thin) are not glyphs. Sizes follow the page (20 px at 600 dpi)
     g = hard if hard.ndim == 2 else hard.min(axis=2)
-    n, lab, st, _ = cv2.connectedComponentsWithStats((g < 128).astype(np.uint8), connectivity=8)
-    keep = st[:, cv2.CC_STAT_AREA] >= 20
+    h = g.shape[0]
+    ff = f if f.ndim == 2 else f.min(axis=2)
+    fb = cv2.GaussianBlur(ff.astype(np.float32), (0, 0), max(.8, h / 2500))
+    dark = (fb < hi + NEAR_MARGIN) & (t > 0) | (g < 128)
+    n, lab, st, _ = cv2.connectedComponentsWithStats(dark.astype(np.uint8), connectivity=8)
+    keep = st[:, cv2.CC_STAT_AREA] >= max(4, round(20 * (h / 4941) ** 2))
+    tall = st[:, cv2.CC_STAT_HEIGHT] > h / 12
+    keep &= ~(tall & (st[:, cv2.CC_STAT_WIDTH] < st[:, cv2.CC_STAT_HEIGHT] / 6))
     keep[0] = False
-    k = max(9, g.shape[0] // 150) | 1
+    k = max(9, h // 150) | 1
     near = cv2.dilate(keep[lab].astype(np.uint8), np.ones((k, k), np.uint8)).astype(np.float32)
     w = cv2.GaussianBlur(near, (0, 0), k / 4) * (t > 0)
     if hard.ndim == 3:
@@ -166,7 +194,7 @@ def view_color(bgr, char_px=None, h=12):
     highlight keeps its low blue channel (a grey output had wiped highlights: 2026-11-22, a scanned textbook).
     Grain is smoothed on the shadow-normalized page as in clean()."""
     gray = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY)
-    bg = np.maximum(background(gray, char_px, vertical=True).astype(np.float32), 40)
+    bg = np.maximum(paper_bg(gray, char_px).astype(np.float32), 40)
     n = np.clip(bgr.astype(np.float32) / bg[..., None] * 245, 0, 255).astype(np.uint8)
     n = cv2.fastNlMeansDenoisingColored(n, None, h, h, 7, 15)
     return _tone(n.astype(np.float32), 245 / bg)

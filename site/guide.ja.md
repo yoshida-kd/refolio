@@ -75,5 +75,5 @@ Refolio には、アシスタントが読む[リファレンス](../reference/)�
 ## ライセンス
 
 Refolio は MIT ライセンスである。拡張機能は uv（MIT または Apache-2.0）と PDF.js（Apache-2.0）を同梱し、
-Real-ESRGAN（BSD-3-Clause）と Python のパッケージは準備のときに取得する。詳しくは
+Real-ESRGAN（BSD-3-Clause）と Python のパッケージはセットアップのときに取得する。詳しくは
 [THIRD_PARTY_NOTICES.md](https://github.com/yoshida-kd/refolio/blob/main/THIRD_PARTY_NOTICES.md) にある。

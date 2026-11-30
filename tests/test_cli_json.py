@@ -27,7 +27,7 @@ def run(*args):
 def test_make(tmp_path):
     src, dst = str(tmp_path / "in.pdf"), str(tmp_path / "out.pdf")
     _write(src)
-    code, lines = run("make", src, dst, "--workers", "1", "--ocr", "off", "--layout", "off", "--json")
+    code, lines = run("make", src, dst, "--workers", "1", "--ocr", "off", "--sr", "off", "--layout", "off", "--json")
     assert code == 0
     assert [(x["done"], x["total"]) for x in lines[:-1]] == [(1, 3), (2, 3), (3, 3)]
     r = lines[-1]
@@ -44,7 +44,7 @@ def test_make_splits_spreads(tmp_path):
     src, dst = str(tmp_path / "in.pdf"), str(tmp_path / "out.pdf")
     # 2400 x 1600 px at 200 dpi: a 12 x 8 inch spread of two 6 x 8 inch (152 x 203 mm) pages
     book.write_pdf(src, [(g.shape[1], g.shape[0], 2, jpg, (864.0, 576.0, 0))] * 2)
-    code, lines = run("make", src, dst, "--workers", "1", "--ocr", "off", "--json")
+    code, lines = run("make", src, dst, "--workers", "1", "--ocr", "off", "--sr", "off", "--json")
     assert code == 0
     r = lines[-1]
     assert r["pages"] == 4 and r["layout"]["spreads"] == 2

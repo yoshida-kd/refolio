@@ -7,9 +7,9 @@
 VS Code に [Refolio の拡張機能](https://marketplace.visualstudio.com/items?itemName=yoshida-kd.refolio)を入れます。
 β版なので、Marketplace では「プレリリース版」として出ています。今のところ Linux（x64）向けです。
 
-## 2. 準備する
+## 2. セットアップする
 
-アクティビティバーの **Refolio** を開き、**準備する** を押します。必要なものは拡張機能が自動で入れます。
+アクティビティバーの **Refolio** を開き、**セットアップ** を押します。必要なものは拡張機能が自動で入れます。
 最初に一度だけで、ディスクを約 0.4GB 使います。
 
 ## 3. 読みやすい PDF にする

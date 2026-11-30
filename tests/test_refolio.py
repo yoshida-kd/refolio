@@ -108,3 +108,28 @@ def test_view_softens_the_deep_shadow_only_around_glyphs():
     a, b = illum._tone(f, shadow), illum._tone(f, shadow, soft=None)
     assert b[35, 41] == 255 and 0 < a[35, 41] < 255                      # the faint part of a glyph stays grey
     assert a[5, 5] == b[5, 5] == 255                                     # bare paper stays white
+
+
+def test_view_keeps_the_glyphs_in_the_fold_at_any_resolution():
+    # 0.1.1b1 trial (2026-11-30): the same scan kept the first glyphs at the spine at 600 dpi but wiped them at 400 dpi
+    # and below (the paper was estimated at the scan's own resolution, and glyphs were found by a fixed 20 px). A
+    # spread with grey, grainy glyphs in the fold, at full and half resolution: the glyphs stay at both, about equally
+    img, fold = spread(W=4800, H=3200, gap=(2320, 2480), ch=72, shadow=.55)
+    rng = np.random.default_rng(1)
+    xs = np.arange(img.shape[1])
+    near = np.exp(-((xs - fold) / 120.) ** 2)[None, :]
+    paper = 255 * (1 - .55 * np.exp(-((xs - fold) / 70.) ** 2))[None, :]
+    g = img.astype(np.float32)
+    g = g + (paper - g) * .45 * near * (g < paper - 20)              # out of focus in the fold: grey ink
+    g = np.clip(g + rng.normal(0, 14, g.shape), 0, 255).astype(np.uint8)
+    ink = img < 100
+    kept = []
+    for f in (1.0, .5):
+        a = g if f == 1 else cv2.resize(g, None, fx=f, fy=f, interpolation=cv2.INTER_AREA)
+        t = ink if f == 1 else cv2.resize(ink.astype(np.uint8), None, fx=f, fy=f, interpolation=cv2.INTER_NEAREST) > 0
+        v = illum.view(illum.clean(a, paper=True))
+        x0, x1 = int((fold - 10) * f), int((fold + 160) * f)
+        dark, tt = v[:, x0:x1] < 160, t[:, x0:x1]
+        kept.append(dark[tt].mean())
+        assert dark[~tt].mean() < .02                                # the paper stays white
+    assert min(kept) > .9 and abs(kept[0] - kept[1]) < .05, kept

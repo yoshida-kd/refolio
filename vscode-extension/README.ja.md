@@ -33,7 +33,7 @@ Refolio は字を描きません。どの処理も、画素を幾何的に動か
 ## はじめ方
 
 1. 拡張を入れ、アクティビティバーの **Refolio** を開きます。
-2. **準備する** を押します。同梱の [uv](https://github.com/astral-sh/uv) で専用の Python 環境を作り、超解像の
+2. **セットアップ** を押します。同梱の [uv](https://github.com/astral-sh/uv) で専用の Python 環境を作り、超解像の
    エンジンを入れます。最初に一度だけで、ディスクを約 0.4GB 使います。
 3. エクスプローラーでスキャンした PDF を右クリック →「Refolio: 綺麗な PDF にする」（コマンドパレットからも）。
    終わったら **開く** でビューアに表示します。Refolio のビューにも並びます。
@@ -57,11 +57,11 @@ Refolio は字を描きません。どの処理も、画素を幾何的に動か
 | `refolio.outputFolder` | 空 | 結果を置く場所。空なら元の PDF の隣、`out` のような名前なら元の PDF の隣のそのフォルダ、絶対パスならそのフォルダ。 |
 | `refolio.outputName` | `{name}.refolio` | 結果の名前。`{name}` が元の PDF の名前に置き換わる。 |
 | `refolio.command` | 空 | 拡張が作る環境の代わりに使う `refolio` コマンド。 |
-| `refolio.installFrom` | 空 | 「準備する」で、PyPI の同じ版の `refolio` の代わりに入れるもの。 |
+| `refolio.installFrom` | 空 | 「セットアップ」で、PyPI の同じ版の `refolio` の代わりに入れるもの。 |
 
 ## AI エージェントとコマンドラインから
 
-拡張のすることは、すべて `refolio` コマンドを通します（PyPI にもあります: `pip install --pre refolio`）。準備のあとは
+拡張のすることは、すべて `refolio` コマンドを通します（PyPI にもあります: `pip install --pre refolio`）。セットアップのあとは
 VS Code のターミナルからそのまま使えます。`--json` を付けると JSON Lines（`progress` の行のあと、`result` か
 `error` が1行）を出し、`refolio docs` は AI エージェント向けのリファレンスを出すので、Claude Code などの
 エージェントに任せられます。
@@ -82,5 +82,5 @@ refolio make book.pdf out.pdf --size b5 --ocr off
 ## ライセンス
 
 Refolio は MIT ライセンスです。uv（MIT または Apache-2.0）と PDF.js（Apache-2.0）を同梱しています。NDLOCR-Lite
-（CC BY 4.0）、Real-ESRGAN（BSD-3-Clause）と Python のパッケージは、準備のときに取ってきます。詳しくは
+（CC BY 4.0）、Real-ESRGAN（BSD-3-Clause）と Python のパッケージは、セットアップのときに取ってきます。詳しくは
 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) をご覧ください。
