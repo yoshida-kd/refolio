@@ -5,6 +5,7 @@ MESSAGES = {
     "error: {message}": "エラー: {message}",
     "no such file: {path}": "ファイルがありません: {path}",
     "cannot read the image {path}": "画像を読めません: {path}",
+    "{path} does not say its resolution (give --src-dpi)": "{path} に解像度が書かれていません（--src-dpi で指定してください）",
     "Wrote {path} ({n|# page|# pages})": "{path} を書きました（{n} 頁）",
     "{name}: {n|# page|# pages}, {s} s": "{name}: {n} 頁、{s} 秒",
     "{name}: failed: {error}": "{name}: 失敗 {error}",

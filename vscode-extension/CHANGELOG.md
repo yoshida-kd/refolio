@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.1.3 (pre-release) — refolio 0.1.3b1
+
+- Lines along the page's edge (the corner of the scan, a line at the top or bottom) are removed from the margins;
+  rules printed on the page and the spine side of a spread are left.
+- Thumb tabs (white letters on a grey block at the outer edge) are kept; before, they were wiped with the edges of
+  the other pages.
+- New command `refolio layout` for page images that are already split (`_L` / `_R` in the name): the same cleanup
+  and one paper size for the book, without curl flattening, writing one JPEG per page and the affine map of each
+  page as CSV. `--plain` writes the same pages as scanned (only cut, straightened and placed), on the same place.
+  All of a page's print is kept on the paper: the page is moved, or that page alone is reduced.
+
 ## 0.1.2 (pre-release) — refolio 0.1.2b1
 
 - Glyphs deep in the binding shadow at the spine are kept at every resolution: at 400 dpi and below the first glyphs

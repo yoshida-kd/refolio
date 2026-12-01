@@ -207,13 +207,15 @@ def has_colour(bgr, sat=60, share=.002):
     return float(((hsv[..., 1] > sat) & (hsv[..., 2] > 80)).mean()) > share
 
 
-def page_box(gray, spine, frac=.8, ink_dark=50, pad=.012, zone=.25):
+def page_box(gray, spine, frac=.8, ink_dark=50, pad=.012, zone=.25, margin=.03):
     """The paper's extent (x0, y0, x1, y1): trims the band outside the page (black scanner ground, the book's fore-edge
     stripes) on the outer side and at top and bottom. The spine side is never trimmed. Tuned on ~200 dpi pages; larger
     pages are measured at a quarter size.
     A band is trimmed only when it starts at the image border (after at most 3% of white scanner margin) and is
     darker than `frac` of the paper; it ends at the first 3 bright columns/rows. Never trims past ink: thin dark
-    strokes (black-hat over a window a little larger than a glyph) stop it, so text in the binding shadow stays."""
+    strokes (black-hat over a window a little larger than a glyph) stop it, so text in the binding shadow stays.
+    margin: the white scanner margin allowed before the band (share of the side; a page lying askew starts its
+    band further in: METI 2009 30_L, 3.2%)."""
     H, W = gray.shape
     s = 4 if W > 2000 else 1
     g = cv2.resize(gray, (W // s, H // s), interpolation=cv2.INTER_AREA) if s > 1 else gray
@@ -231,10 +233,10 @@ def page_box(gray, spine, frac=.8, ink_dark=50, pad=.012, zone=.25):
         inks = np.nonzero((inkprof[:z] if from_start else inkprof[n - z:][::-1]) >= 8)[0]
         bright = seg >= frac * paper
         i = 0
-        while i < min(len(seg), int(.03 * n)) and bright[i]:
+        while i < min(len(seg), int(margin * n)) and bright[i]:
             i += 1
         e = 0
-        if i < int(.03 * n) and i < len(seg):
+        if i < int(margin * n) and i < len(seg):
             e = i
             while e < len(seg) and not bright[e:e + 3].all():
                 e += 1

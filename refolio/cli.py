@@ -130,6 +130,17 @@ def _parser():
     a = cmd("upscale"); a.add_argument("page"); a.add_argument("--out", required=True)
     a.add_argument("--scale", type=int, default=4, help="default 4 (realesrgan-x4plus works at x4 only)")
     a = cmd("view"); a.add_argument("images", nargs="+"); a.add_argument("--out", required=True)
+    a = cmd("layout"); a.add_argument("images", nargs="+", help="page images (or folders of them); _L/_R = left/right page")
+    a.add_argument("--out", required=True, help="folder for the pages (same names, .jpg)")
+    a.add_argument("--map", help="CSV of the affine map per page (default: <out>/map.csv)")
+    a.add_argument("--size", choices=["auto", "a6", "b6", "a5", "b5", "a4", "b4", "a3", "letter"], default="auto")
+    a.add_argument("--dpi", type=int, default=400, help="output resolution (default 400)")
+    a.add_argument("--src-dpi", type=float, help="the images' resolution when the files do not say")
+    a.add_argument("--deskew", choices=["on", "off"], default="on")
+    a.add_argument("--binding", choices=["left", "right"], default="left")
+    a.add_argument("--quality", type=int, default=90)
+    a.add_argument("--workers", type=int)
+    a.add_argument("--plain", help="folder for the same pages as scanned (no cleanup), on the same place")
     return ap
 
 
@@ -309,6 +320,22 @@ def _run(args, out):
         cv2.imwrite(args.out, u)
         out.result(dict(r, out=args.out),
                    text=t("Wrote {path} ({n} glyphs, worst agreement {worst})", path=args.out, n=n, worst=f"{worst:.3f}"))
+
+    elif args.cmd == "layout":
+        from .book import layout_images
+        paths = []
+        for f in args.images:
+            if os.path.isdir(f):
+                paths += sorted(os.path.join(f, n) for n in os.listdir(f)
+                                if n.lower().endswith((".jpg", ".jpeg", ".png", ".tif", ".tiff")))
+            else:
+                paths.append(f)
+        rows, info = layout_images(paths, args.out, args.size, args.dpi, args.src_dpi, args.deskew == "on",
+                                   args.binding, args.quality, args.workers,
+                                   lambda d, n, st: out.progress(d, n, stage=st), args.plain)
+        path = args.map or os.path.join(args.out, "map.csv")
+        _write(rows, path)
+        out.result(dict(out=args.out, map=path, pages=len(rows), **info))
 
     elif args.cmd == "view":
         from . import illum

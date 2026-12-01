@@ -36,6 +36,7 @@ DEWARP_DY, DEWARP_STRETCH = .3, 1.1
 # spine over the page's typical width, median: 0.46 scanned, 0.71 with the glyph estimate alone, 0.84 with this;
 # 2013 0.96 / 1.01, no over-stretch; on the images the last glyphs at the spine got their width back)
 DEWARP_METHOD = dict(method="both", k_min=.5)
+TAB_GREY = 230            # layout.tabs: below this (after view) is the tab's ground; its glyphs are white
 
 
 def orient(im, rot):
@@ -71,27 +72,33 @@ def _half(gray, part):
     return img
 
 
-def analyse(gray, split="auto", prior="spread", dewarp="auto"):
+def analyse(gray, split="auto", prior="spread", dewarp="auto", side=None, deskew=True, margin=.03):
     """gray: one scan as shown (orient). Returns dict(w, h, spread, split, parts=[dict(side, x0, x1, angle, box,
     text)]): side "L"/"R" for the halves of a spread, "S" for a single page; box (x0, y0, x1, y1) is the paper in the
     straightened half; text the text block inside box (None on a page without text).
     split auto: a scan wider than tall is looked at by is_spread (prior: what most scans of the book are).
     dewarp auto|on|off: page curl near the spine (halves of a spread only; auto: when it is visible, DEWARP_*).
-    A dewarped part carries dewarp=dict(dy, stretch, size) and its box and text are on the dewarped half."""
+    A dewarped part carries dewarp=dict(dy, stretch, size) and its box and text are on the dewarped half.
+    side "L"/"R"/"S": the image is one page already cut out of a spread (layout_images); never split.
+    deskew False: the angle stays 0 (pages already straightened). margin: illum.page_box's."""
     H, W = gray.shape
-    sp = find_split(gray) if split == "on" or (split == "auto" and W / H > SPREAD_ASPECT) else None
-    if sp and split == "auto" and not is_spread(gray, sp, prior):
+    if side:
         sp = None
-    halves = [("L", 0, sp.x, "right"), ("R", sp.x, W, "left")] if sp else [("S", 0, W, "none")]
+        halves = [(side, 0, W, {"L": "right", "R": "left"}.get(side, "none"))]
+    else:
+        sp = find_split(gray) if split == "on" or (split == "auto" and W / H > SPREAD_ASPECT) else None
+        if sp and split == "auto" and not is_spread(gray, sp, prior):
+            sp = None
+        halves = [("L", 0, sp.x, "right"), ("R", sp.x, W, "left")] if sp else [("S", 0, W, "none")]
     parts = []
     for side, x0, x1, spine in halves:
         img = gray[:, x0:x1]
-        a = estimate_skew(img)
+        a = estimate_skew(img) if deskew else 0.0
         if abs(a) < SKEW_MIN:
             a = 0.0
         else:
             img, _ = rotate(img, a)
-        b0 = page_box(img, spine)
+        b0 = page_box(img, spine, margin=margin)
         warp = None
         if side != "S" and dewarp != "off":
             out, mx, _my, info = dw.dewarp(img, spine, **DEWARP_METHOD)
@@ -106,7 +113,7 @@ def analyse(gray, split="auto", prior="spread", dewarp="auto"):
                 warp = dict(dy=round(dy, 3), stretch=round(info["stretch_max"], 3), size=[out.shape[1], out.shape[0]],
                             vertical=vertical)
                 img = out
-        b = page_box(img, spine)
+        b = page_box(img, spine, margin=margin)
         tb = text_box(img[b[1]:b[3], b[0]:b[2]], outer={"right": "left", "left": "right"}.get(spine))
         parts.append(dict(side=side, x0=int(x0), x1=int(x1), angle=round(a, 3), box=[int(v) for v in b], text=tb,
                           dewarp=warp, paper=[int(b0[2] - b0[0]), int(b0[3] - b0[1])]))
@@ -207,7 +214,10 @@ def plan(analyses, dpis, size="auto", dpi_cap=400, binding="left"):
                 y = min(max(y + p["text"][1] / mm * (f - fq), .01 * sh - p["text"][1] / mm * fq),
                         .99 * sh - p["text"][3] / mm * fq)                   # its top kept where it was
                 r *= q
-        pages.append(dict(scan=i, part=k, side=p["side"], r=r, pos=(round(x / MM * out_dpi), round(y / MM * out_dpi)),
+        pos = (x / MM * out_dpi, y / MM * out_dpi)
+        if p.get("ink"):
+            r, pos = _keep_ink(p["ink"], r, pos, (cw, ch))
+        pages.append(dict(scan=i, part=k, side=p["side"], r=r, pos=(round(pos[0]), round(pos[1])),
                           canvas=(cw, ch), page_pt=(sw / MM * 72, sh / MM * 72)))
     if binding == "right":                                   # right-bound books (vertical text): the right page first
         order = {"R": 0, "S": 0, "L": 1}
@@ -218,6 +228,65 @@ def plan(analyses, dpis, size="auto", dpi_cap=400, binding="left"):
                 spreads=sum(a["spread"] for a in analyses), split_check=[i + 1 for i in odd],
                 dewarped=sum(1 for _, _, p in parts if p.get("dewarp")))
     return pages, info
+
+
+def _keep_ink(ink, r, pos, canvas, margin=.004):
+    """Every mark on the page (ink: its box on the trimmed page, analysed px) stays on the paper: the page is moved,
+    or reduced about the middle of its marks when they are wider (taller) than the paper. The text block alone was
+    not enough: a column it missed went off the paper (METI 2009 104_R, 114_R, 2026-12-01)."""
+    cw, ch = canvas
+    mx, my = margin * cw, margin * ch
+    iw, ih = ink[2] - ink[0], ink[3] - ink[1]
+    q = min(1.0, (cw - 2 * mx) / max(1, r * iw), (ch - 2 * my) / max(1, r * ih))
+    px, py = pos
+    if q < 1:
+        cx, cy = (ink[0] + ink[2]) / 2, (ink[1] + ink[3]) / 2
+        px, py = px + r * cx - r * q * cx, py + r * cy - r * q * cy
+        r *= q
+    px += max(0, mx - (r * ink[0] + px)) - max(0, r * ink[2] + px - (cw - mx))
+    py += max(0, my - (r * ink[1] + py)) - max(0, r * ink[3] + py - (ch - my))
+    return r, (px, py)
+
+
+def ink_box(view_img, side="S", text=None, q=4, dark=128):
+    """The box (x0, y0, x1, y1) of the page's print on a cleaned page (after the clear_* steps): the text block
+    (text, if given) and every glyph-sized mark in a line of print, i.e. with another such mark beside it (a column
+    margins.text_box missed: METI 2009 104_R, 114_R, 2026-12-01), and blocks with white glyphs in them (a thumb tab).
+    Glyph-sized: at least half a glyph high or wide, .35 glyph across, at most 3 glyphs high and 8 wide. Not counted:
+    what the cleanup left of the other pages' edges (thin pieces stacked one above another, specks, dark bands),
+    marks touching the top or bottom edge (the dark wedge where the page lifts) and, but for a tab, the outer edge of
+    a half of a spread (side L / R); counting those reduced 45 of 306 pages by up to 9% to keep that dirt on the
+    paper. None if there is nothing."""
+    g = view_img if view_img.ndim == 2 else cv2.cvtColor(view_img, cv2.COLOR_BGR2GRAY)
+    h, w = g.shape
+    small = (cv2.resize((g < dark).astype(np.uint8) * 255, (max(1, w // q), max(1, h // q)),
+                        interpolation=cv2.INTER_AREA) > 0).astype(np.uint8)
+    ch = char_height(small > 0) or max(4, h // q // 60)
+    n, lab, st, _ = cv2.connectedComponentsWithStats(small, connectivity=8)
+    cand, keep = [], []
+    grey = cv2.resize(g, (small.shape[1], small.shape[0]), interpolation=cv2.INTER_AREA) < TAB_GREY
+    boxes = [[x0 * q, y0 * q, x1 * q, y1 * q] for x0, y0, x1, y1 in tabs(grey, ch)]
+    for i in range(1, n):
+        x, y, bw, bh, _ = st[i]
+        if y == 0 or y + bh >= small.shape[0]:
+            continue
+        outer = (side == "L" and x == 0) or (side == "R" and x + bw >= small.shape[1])
+        if max(bw, bh) >= .5 * ch and min(bw, bh) >= .35 * ch and bh <= 3 * ch and bw <= 8 * ch and not outer:
+            cand.append(i)
+    if cand:
+        c = st[cand]
+        cy = c[:, 1] + c[:, 3] / 2
+        for j, i in enumerate(cand):
+            gap = np.maximum(c[:, 0] - (c[j, 0] + c[j, 2]), c[j, 0] - (c[:, 0] + c[:, 2]))   # horizontal gap
+            if ((np.abs(cy - cy[j]) < .5 * ch) & (gap > 0) & (gap < 2.5 * ch)).any():
+                keep.append(i)
+    boxes += [[st[i, 0] * q, st[i, 1] * q, (st[i, 0] + st[i, 2]) * q, (st[i, 1] + st[i, 3]) * q] for i in keep]
+    if text:
+        boxes.append(list(text))
+    if not boxes:
+        return None
+    b = np.array(boxes)
+    return [int(b[:, 0].min()), int(b[:, 1].min()), int(min(w, b[:, 2].max())), int(min(h, b[:, 3].max()))]
 
 
 def cut(img, part, s=1.0, white=255, base=None):
@@ -308,6 +377,40 @@ def clear_ground(view_img, dark=110, min_share=.002):
     return out
 
 
+def tabs(mask, ch, rows=None):
+    """Printed blocks with white glyphs in them: thumb tabs on the outer edge (METI 2009 112_R 研修所, 116_L 外局,
+    2026-12-01). mask: pixels not white (< TAB_GREY: a tab is grey grain with light patches around its glyphs, which
+    are white, 255; at 160 the patches joined the glyphs and no hole was left). Pieces are
+    grouped (dilated by a quarter glyph); a group is a tab when it is 1.5 glyphs wide or more (a stripe of the other
+    pages' edges was under one), 2 to 12 glyphs high, not white over .6 of its box or more (the tabs of 2009: .72 to
+    .78; a line of print at most .52) and holds two or more white holes of glyph size (.6 to 3 body glyphs: a tab's
+    glyphs are larger). On all 306 pages of 2009 it found the 7 tabs and one small inverse heading, nothing else.
+    rows: (top, bottom) of the text block in mask pixels; a tab stands beside the print, so a group whose middle is
+    above or below it is not one (in make, the grainy shadow in the top corner of 2009 索引, 2 pages, passed every
+    other test and was kept; it lay wholly above the running head). Returns [(x0, y0, x1, y1)] in mask pixels."""
+    k = max(1, round(ch / 4)) | 1
+    n, _, st, _ = cv2.connectedComponentsWithStats(cv2.dilate(mask.astype(np.uint8), np.ones((k, k), np.uint8)),
+                                                   connectivity=8)
+    out = []
+    for x, y, bw, bh, _ in st[1:]:
+        if bw < 1.5 * ch or bh < 2 * ch or bh > 12 * ch:
+            continue
+        if rows is not None and not rows[0] <= y + bh / 2 <= rows[1]:
+            continue
+        sub = mask[y:y + bh, x:x + bw]
+        if sub.mean() < .6:
+            continue
+        closed = sub.astype(bool).copy()
+        closed[[0, -1], :] = True
+        closed[:, [0, -1]] = True            # the tab's edge is broken by its grain
+        m, _, hs, _ = cv2.connectedComponentsWithStats((~closed).astype(np.uint8), connectivity=4)
+        holes = sum(1 for hx, hy, hw, hh, _ in hs[1:] if hx > 0 and hy > 0 and hx + hw < bw and hy + hh < bh
+                    and .6 * ch <= max(hw, hh) <= 3 * ch)
+        if holes >= 2:
+            out.append((int(x), int(y), int(x + bw), int(y + bh)))
+    return out
+
+
 def clear_outer(view_img, part, s=1.0, dark=160, pad=.02):
     """White over the outer margin of a half of a spread, up to the text block (after illum.view). A copy of an
     open book shows the edges of the other pages beyond the outer edge of the page as grey stripes and broken
@@ -316,7 +419,8 @@ def clear_outer(view_img, part, s=1.0, dark=160, pad=.02):
     short of the text block, and never past a glyph: a mark at least .6 glyph wide, or one that sits in a row with
     another that is not thin (a page number at the outer corner, "— 12 —"), stops it `pad` before itself. The stripes are pieces
     narrower than that, stacked one above another; a mark touching the page's edge (the dark corner where the page
-    curls) is not a glyph either. Glyph pixels are never changed. Returns the image (a copy if
+    curls) is not a glyph either, unless it is a block with white glyphs in it (tabs: a thumb tab, which
+    touches the edge and stops the wipe too). Glyph pixels are never changed. Returns the image (a copy if
     changed)."""
     if part["side"] not in ("L", "R") or not part.get("text"):
         return view_img
@@ -333,7 +437,11 @@ def clear_outer(view_img, part, s=1.0, dark=160, pad=.02):
     m = small < dark
     ch = char_height(m) or max(8, h // q // 60)
     band = m[:, :limit // q] if left else m[:, (w - limit) // q:]
-    n, _, st, _ = cv2.connectedComponentsWithStats(band.astype(np.uint8), connectivity=8)
+    n, lab, st, _ = cv2.connectedComponentsWithStats(band.astype(np.uint8), connectivity=8)
+    tg = small < TAB_GREY
+    tg = tg[:, :limit // q] if left else tg[:, (w - limit) // q:]
+    tab = np.array([[x0, y0, x1 - x0, y1 - y0, 0] for x0, y0, x1, y1 in tabs(tg, ch, (t[1] / q, t[3] / q))],
+                   np.int64).reshape(-1, 5)
     st = st[1:]
     st = st[(st[:, 3] >= .3 * ch) & (st[:, 3] <= 3 * ch)]       # specks and long lines are never glyphs
     wide = st[:, 2] >= .6 * ch
@@ -344,7 +452,7 @@ def clear_outer(view_img, part, s=1.0, dark=160, pad=.02):
     bw, bh = band.shape[1], band.shape[0]
     edge = (st[:, 1] <= 1) | (st[:, 1] + st[:, 3] >= bh - 1) | \
         ((st[:, 0] <= 1) if left else (st[:, 0] + st[:, 2] >= bw - 1))     # the dark corner of a curled page
-    glyph = st[(wide | row) & ~edge]
+    glyph = np.vstack([st[(wide | row) & ~edge], tab])
     if len(glyph):
         reach = glyph[:, 0].min() if left else bw - (glyph[:, 0] + glyph[:, 2]).max()
         limit = min(limit, reach * q - p)
@@ -356,6 +464,88 @@ def clear_outer(view_img, part, s=1.0, dark=160, pad=.02):
     else:
         out[:, w - limit:] = 255
     return out
+
+
+def edge_lines(view_img, part, s=1.0, dark=235, pad=.012, edge=.015):
+    """The page's physical edge left inside the trimmed page as thin lines (after illum.view): an L at a corner, a
+    line along the top or bottom, a short bar at the side (single-page scans of a book, 0.1.2b1 trial 2026-11-30:
+    ch.11 p. 10). The lines are faint grey in part (`dark` just below the white paper: at 160 their grey parts
+    stayed). Looked for only in the margins, `pad` (share of the side) outside the text block, and only within
+    `edge` (share of the shorter side) of the page's border: the edge lines all touched it, while a rule printed in
+    the margin (a red rule under a chapter title, ch.11 p. 1) sat a tenth of the page in and was taken too. A line is a dark
+    mark thinner than .15 glyph height on average and longer than 1.5 glyphs (an L counts its two arms), or a row of
+    such thin pieces that runs 3 glyphs or more; a heading, a page number or a dash is neither. On a half of a
+    spread the spine side is left alone. Returns a boolean
+    mask (same size as the image) of the marks to wipe; empty when the page has no text block."""
+    g = view_img if view_img.ndim == 2 else cv2.cvtColor(view_img, cv2.COLOR_BGR2GRAY)
+    h, w = g.shape
+    out = np.zeros((h, w), bool)
+    if not part.get("text"):
+        return out
+    t = [round(v * s) for v in part["text"]]
+    m = g < dark
+    ch = char_height(g < 160) or max(8, h // 60)
+    py, px = round(pad * h), round(pad * w)
+    inner = np.zeros((h, w), bool)
+    inner[max(0, t[1] - py):t[3] + py, max(0, t[0] - px):t[2] + px] = True
+    marg = (m & ~inner).astype(np.uint8)
+    n, lab, st, _ = cv2.connectedComponentsWithStats(marg, connectivity=8)
+    thin = .15 * ch
+    take = np.zeros(n, bool)
+    pieces = []
+    e = edge * min(h, w)
+    # never the spine side of a half of a spread: the first glyphs at the spine, broken up in the shadow, sit at
+    # that border too (test book 2009, 2026-11-30: most marks there were along the fold)
+    left_ok, right_ok = part.get("side") != "R", part.get("side") != "L"
+    for i in range(1, n):
+        x, y, bw, bh, area = st[i]
+        near = [y, h - (y + bh)] + ([x] if left_ok else []) + ([w - (x + bw)] if right_ok else [])
+        if min(near) > e:
+            continue                                                       # away from the border: printed
+        length = bw + bh if min(bw, bh) > 2 * thin else max(bw, bh)        # an L: both arms
+        if area / max(1, length) > thin:
+            continue                                                       # thick: a glyph or a blot
+        if length >= 1.5 * ch:
+            take[i] = True
+        elif min(bw, bh) <= 2 * thin:
+            pieces.append(i)
+    # rows (columns) of thin pieces: a broken line
+    for horiz in (True, False):
+        ps = [i for i in pieces if (st[i, 2] >= st[i, 3]) == horiz]
+        key = (lambda i: st[i, 1] + st[i, 3] / 2) if horiz else (lambda i: st[i, 0] + st[i, 2] / 2)
+        for i in ps:
+            same = [j for j in ps if abs(key(j) - key(i)) <= thin * 2]
+            lo = min(st[j, 0] if horiz else st[j, 1] for j in same)
+            hi = max((st[j, 0] + st[j, 2]) if horiz else (st[j, 1] + st[j, 3]) for j in same)
+            if len(same) >= 3 and hi - lo >= 3 * ch:
+                take[i] = True
+    return take[lab] & (marg > 0)
+
+
+def clear_edges(view_img, part, s=1.0):
+    """White over the page's physical edge lines (edge_lines). Returns the image (a copy if changed)."""
+    m = edge_lines(view_img, part, s)
+    if not m.any():
+        return view_img
+    out = view_img.copy()
+    out[m] = 255
+    return out
+
+
+def page_map(part, page, src_w, src_h):
+    """The affine (a, b, c, d, e, f) from a point of the scan (as analysed) to the output page:
+    x' = a x + b y + c, y' = d x + e y + f. Only for parts without dewarp (a dewarped page has no affine map)."""
+    if part.get("dewarp"):
+        raise ValueError("a dewarped page has no affine map")
+    w = part["x1"] - part["x0"]
+    M = cv2.getRotationMatrix2D((w / 2, src_h / 2), part["angle"], 1) if part["angle"] else np.float64([[1, 0, 0], [0, 1, 0]])
+    M = np.asarray(M, float).copy()
+    M[:, 2] += M[:, :2] @ [-part["x0"], 0]                 # the half starts at x0
+    M[:, 2] -= part["box"][:2]                               # trimmed to the paper
+    r, (px, py) = page["r"], page["pos"]
+    A = M * r
+    A[:, 2] += (px, py)
+    return [float(v) for v in A.ravel()]
 
 
 def put(crop, page, s=1.0, white=255):

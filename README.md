@@ -40,6 +40,7 @@ refolio make book.pdf out.pdf --size b5                # another paper size (aut
 refolio make book.pdf out.pdf --binding right          # right-bound books (vertical text): right page first
 refolio make book.pdf out.pdf --layout off             # keep every scan as one page; only the brightness changes
 refolio make book.pdf out.pdf --ocr off --sr off       # without the text layer or super-resolution
+refolio layout pages/ --out clean/ --src-dpi 400      # page images already split (_L / _R): one paper size, map.csv
 ```
 
 Text recognition and super-resolution are used when they are installed (`--ocr auto`, `--sr auto`).

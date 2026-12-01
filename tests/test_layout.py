@@ -9,6 +9,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from synth import glyph, spread  # noqa: E402
 
 from refolio import layout  # noqa: E402
+from refolio.geometry import rotate  # noqa: E402
 from refolio.gutter import find_split  # noqa: E402
 
 
@@ -158,3 +159,101 @@ def test_clear_outer_stops_before_a_page_number_at_the_outer_corner():
     part = dict(side="L", text=[200, 200, 900, 1200])
     out = layout.clear_outer(img, part)
     assert np.array_equal(out[1270:1340, 30:150], img[1270:1340, 30:150])
+
+
+def test_clear_edges_wipes_the_page_edge_and_keeps_rules_and_folios():
+    # a single-page scan (0.1.2b1 trial, ch.11 p. 10): the page's edge left as an L at a corner and a broken line
+    # along the bottom, both touching the border; a rule printed in the top margin and a page number stay
+    img = _outer_page()
+    h, w = img.shape
+    img[0:3, 0:300] = 60                                     # the top edge with the corner's L
+    img[0:200, 0:3] = 60
+    for x in range(300, 900, 60):                            # a broken bottom edge
+        img[h - 3:h, x:x + 40] = 70
+    img[140:146, 200:900] = 40                               # a rule under a heading, 140 px in
+    cv2.putText(img, "212", (500, h - 40), cv2.FONT_HERSHEY_SIMPLEX, 1.4, 0, 3)
+    part = dict(side="S", text=[200, 200, 900, 1200])
+    out = layout.clear_edges(img, part)
+    assert (out[0:3, 0:300] == 255).all() and (out[0:200, 0:3] == 255).all()
+    assert (out[h - 3:h, 300:900] == 255).all()
+    assert np.array_equal(out[130:160, 200:900], img[130:160, 200:900])   # the printed rule
+    assert np.array_equal(out[h - 90:h - 20, 480:600], img[h - 90:h - 20, 480:600])   # the page number
+
+
+def test_layout_images_map_points_to_the_output(tmp_path):
+    """Pages already cut out of a spread (_L / _R), one of them askew: every page on one paper size, and the map
+    sends a mark in the source to where it is in the output."""
+    import csv
+    from refolio.book import layout_images
+    from refolio.cli import _write
+    g = spread(W=2400, H=1700, shadow=0)[0]
+    marks = {"p_L": (700, 600), "p_R": (1700, 900)}
+    paths = []
+    for name, (x0, x1) in (("p_L", (0, 1200)), ("p_R", (1200, 2400))):
+        page = g[:, x0:x1].copy()
+        mx, my = marks[name]
+        page[my - 25:my + 25, mx - x0 - 25:mx - x0 + 25] = 0             # a solid mark inside the text
+        marks[name] = (mx - x0, my)
+        if name == "p_R":
+            page, _ = rotate(page, 1.0)                                   # askew: deskew turns it back
+            M = cv2.getRotationMatrix2D((page.shape[1] / 2, page.shape[0] / 2), 1.0, 1)
+            marks[name] = tuple(M @ [*marks[name], 1])
+        paths.append(str(tmp_path / f"{name}.png"))
+        cv2.imwrite(paths[-1], page)
+    rows, info = layout_images(paths, str(tmp_path / "out"), src_dpi=200, dpi=200, workers=1,
+                               plain_dir=str(tmp_path / "plain"))
+    _write(rows, str(tmp_path / "map.csv"))
+    rows = list(csv.DictReader(open(tmp_path / "map.csv")))
+    assert {(r["out_w"], r["out_h"]) for r in rows} == {(rows[0]["out_w"], rows[0]["out_h"])}
+    assert any(abs(float(r["angle"])) > .5 for r in rows)                  # the askew page was turned
+    for r in rows:
+        name = r["name"][:-4]
+        out = cv2.imread(str(tmp_path / "out" / f"{name}.jpg"), cv2.IMREAD_GRAYSCALE)
+        plain = cv2.imread(str(tmp_path / "plain" / f"{name}.jpg"), cv2.IMREAD_GRAYSCALE)
+        assert plain.shape == out.shape
+        a, b, c, d, e, f = (float(r[k]) for k in "abcdef")
+        x, y = marks[name]
+        px, py = a * x + b * y + c, d * x + e * y + f
+        k = max(3, round(40 * a)) | 1
+        solid = cv2.morphologyEx((out < 128).astype(np.uint8), cv2.MORPH_OPEN, np.ones((k, k), np.uint8))
+        ys, xs = np.nonzero(solid)
+        assert len(xs), name
+        assert abs(xs.mean() - px) < 3 and abs(ys.mean() - py) < 3, (name, xs.mean(), ys.mean(), px, py)
+        ys, xs = np.nonzero(cv2.morphologyEx((plain < 128).astype(np.uint8), cv2.MORPH_OPEN, np.ones((k, k), np.uint8)))
+        assert abs(xs.mean() - px) < 3 and abs(ys.mean() - py) < 3, ("plain", name)
+        assert int(r["lost_text"]) == 0
+
+
+def test_tabs_find_a_thumb_tab_and_not_lines_of_print():
+    """A grey block with white glyphs (a thumb tab) is found; lines of glyph-like print are not."""
+    rng = np.random.default_rng(3)
+    ch = 20
+    img = np.full((600, 400), 255, np.uint8)
+    for y in range(40, 560, 32):
+        for x in range(40, 260, 24):
+            img[y:y + ch, x:x + ch] = np.minimum(img[y:y + ch, x:x + ch], glyph(rng, ch))
+    tab = np.full((150, 50), 140, np.uint8)
+    tab[::3, ::2] = 90                                                      # grain
+    for y in (15, 80):
+        tab[y:y + 40, 8:42] = np.where(glyph(rng, 40)[:, 3:37] < 128, 255, tab[y:y + 40, 8:42])
+    img[200:350, 340:390] = tab
+    found = layout.tabs(img < layout.TAB_GREY, ch)
+    assert len(found) == 1
+    x0, y0, x1, y1 = found[0]
+    assert x0 >= 335 and y0 >= 195 and x1 <= 395 and y1 <= 355
+
+
+def test_clear_outer_keeps_a_thumb_tab():
+    rng = np.random.default_rng(4)
+    ch = 20
+    img = np.full((800, 600), 255, np.uint8)
+    for y in range(100, 700, 32):
+        for x in range(150, 500, 24):
+            img[y:y + ch, x:x + ch] = np.minimum(img[y:y + ch, x:x + ch], glyph(rng, ch))
+    tab = np.full((150, 50), 140, np.uint8)
+    for y in (15, 80):
+        tab[y:y + 40, 8:42] = np.where(glyph(rng, 40)[:, 3:37] < 128, 255, tab[y:y + 40, 8:42])
+    img[300:450, 20:70] = tab
+    part = dict(side="L", text=[150, 100, 500, 700])
+    out = layout.clear_outer(img, part)
+    assert (out[300:450, 20:70] == img[300:450, 20:70]).all()

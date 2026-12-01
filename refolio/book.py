@@ -72,7 +72,7 @@ def _analyse_one(job):
 def _page_one(job):
     """One output page: cut out of its scan (layout.cut), brightness as in _one (colour kept, grey cleaned with the
     grain wiped off the paper, 1 bit kept as 1 bit), placed on the book's paper size (layout.put)."""
-    from .layout import clear_ground, clear_outer, cut, put
+    from .layout import clear_edges, clear_ground, clear_outer, cut, put
     pdf, page, rot, width, part, placed, quality, bits, sr_png = job
     cv2.setNumThreads(1)
     im = _scan(pdf, page, rot, True, sr_png)
@@ -83,10 +83,10 @@ def _page_one(job):
         g = put(cv2.cvtColor(crop, cv2.COLOR_BGR2GRAY), placed, s) >= 128
         return g.shape[1], g.shape[0], 1, zlib.compress(np.packbits(g, axis=1).tobytes(), 9)
     if has_colour(crop):
-        out = put(clear_outer(clear_ground(view_color(crop)), part, s), placed, s)
+        out = put(clear_edges(clear_outer(clear_ground(view_color(crop)), part, s), part, s), placed, s)
     else:
-        out = put(clear_outer(clear_ground(view(clean(cv2.cvtColor(crop, cv2.COLOR_BGR2GRAY), paper=True))), part, s),
-                  placed, s)
+        out = put(clear_edges(clear_outer(clear_ground(view(clean(cv2.cvtColor(crop, cv2.COLOR_BGR2GRAY), paper=True))),
+                                          part, s), part, s), placed, s)
     return out.shape[1], out.shape[0], out.ndim, cv2.imencode(".jpg", out, [cv2.IMWRITE_JPEG_QUALITY, quality])[1].tobytes()
 
 
@@ -318,3 +318,134 @@ def inbox(in_dir, out_dir, staging, settle=120, log=print):
                 os.remove(tmp)
             log(t("{name}: failed: {error}", name=name, error=e))
 
+
+
+def image_dpi(path):
+    """The resolution stored in a JPEG (JFIF density) or PNG (pHYs), or None."""
+    with open(path, "rb") as fh:
+        head = fh.read(64)
+    if head[:4] == b"\xff\xd8\xff\xe0" and head[6:11] == b"JFIF\x00" and head[13] in (1, 2):
+        d = int.from_bytes(head[14:16], "big")
+        return d * 2.54 if head[13] == 2 else float(d)
+    if head[:8] == b"\x89PNG\r\n\x1a\n":
+        with open(path, "rb") as fh:
+            data = fh.read(1 << 16)
+        k = data.find(b"pHYs")
+        if k > 0 and data[k + 12] == 1:
+            return int.from_bytes(data[k + 4:k + 8], "big") * .0254
+    return None
+
+
+LAYOUT_MARGIN = .05
+
+
+def _image_side(path):
+    stem = os.path.splitext(os.path.basename(path))[0]
+    return "L" if stem.endswith("_L") else "R" if stem.endswith("_R") else "S"
+
+
+def _clean_page(crop, part):
+    """The brightness and cleanup of _page_one on a trimmed page; also the ink (< 128 after view) it wiped."""
+    from .layout import clear_edges, clear_ground, clear_outer
+    colour = has_colour(crop)
+    v = view_color(crop) if colour else view(clean(cv2.cvtColor(crop, cv2.COLOR_BGR2GRAY), paper=True))
+    c = clear_edges(clear_outer(clear_ground(v), part), part)
+    gray = lambda a: a if a.ndim == 2 else cv2.cvtColor(a, cv2.COLOR_BGR2GRAY)   # noqa: E731
+    return c, int(((gray(v) < 128) & (gray(c) >= 128)).sum()), colour
+
+
+def _layout_analyse(job):
+    """Pass 1 of layout_images: analyse, cut and clean one page image; the cleaned page goes to `tmp` (PNG) and its
+    marks' box into the part (ink), so the plan keeps every mark on the paper."""
+    path, side, deskew, tmp, plain = job
+    cv2.setNumThreads(1)
+    from .layout import analyse, cut, ink_box
+    im = cv2.imread(path, cv2.IMREAD_COLOR)
+    if im is None:
+        raise OSError(t("cannot read the image {path}", path=path))
+    # pages cut out by hand lie askew more than a scan's halves: their scanner ground starts further in
+    a = analyse(cv2.cvtColor(im, cv2.COLOR_BGR2GRAY), side=side, dewarp="off", deskew=deskew, margin=LAYOUT_MARGIN)
+    part = a["parts"][0]
+    crop = cut(im, part)
+    if plain:
+        cv2.imwrite(tmp[:-4] + "_plain.png", crop)
+    c, wiped, colour = _clean_page(crop, part)
+    cv2.imwrite(tmp, c)
+    part["ink"] = ink_box(c, part["side"], part.get("text"))
+    return a, wiped, colour
+
+
+def _layout_page(job):
+    """Pass 2: the cleaned page placed on the paper (layout.put); also the ink left outside the paper (all of it, and
+    the part inside the box of the page's marks: 0 unless a mark was missed)."""
+    from .layout import put
+    tmp, dst, part, placed, quality, plain_dst = job
+    cv2.setNumThreads(1)
+    c = cv2.imread(tmp, cv2.IMREAD_UNCHANGED)
+    out = put(c, placed)
+    g = c if c.ndim == 2 else cv2.cvtColor(c, cv2.COLOR_BGR2GRAY)
+    r, (px, py), (cw, ch) = placed["r"], placed["pos"], placed["canvas"]
+    ys, xs = np.nonzero(g < 128)
+    X, Y = xs * r + px, ys * r + py
+    off = (X < 0) | (X >= cw) | (Y < 0) | (Y >= ch)
+    boxes = [b for b in (part.get("text"), part.get("ink")) if b]
+    inside = np.zeros_like(off)
+    for b in boxes:
+        inside |= (xs >= b[0]) & (xs < b[2]) & (ys >= b[1]) & (ys < b[3])
+    cv2.imwrite(dst, out, [cv2.IMWRITE_JPEG_QUALITY, quality])
+    os.remove(tmp)
+    if plain_dst:                                            # the same page as scanned, on the same place
+        src = tmp[:-4] + "_plain.png"
+        cv2.imwrite(plain_dst, put(cv2.imread(src, cv2.IMREAD_UNCHANGED), placed), [cv2.IMWRITE_JPEG_QUALITY, quality])
+        os.remove(src)
+    return int(off.sum()), int((off & inside).sum())
+
+
+def layout_images(paths, out_dir, size="auto", dpi=400, src_dpi=None, deskew=True, binding="left", quality=90,
+                  workers=None, progress=None, plain_dir=None):
+    """Page images already cut out of spreads (names ending in _L / _R: left / right page; others single pages) ->
+    the same pages on one paper size for the book, as JPEGs of the same names in out_dir. No split and no dewarp, so
+    each page's map is affine: returns (rows, info), a row per image with name, src_w, src_h, out_w, out_h and a..f
+    (out = [[a b] [d e]] src + [c f], in pixels), the ink pixels the cleanup wiped (wiped) and the ink left outside
+    the paper size (lost, in source pixels; lost_text: of it, inside the text block or the box of the page's
+    marks, which plan keeps on the paper: 0 unless something went wrong). src_dpi: the scans' resolution when the
+    files do not say. plain_dir: also the pages as scanned (only cut, straightened and placed: no cleanup), pixel
+    for pixel on the same place, so one map row serves both (a そのまま view beside the cleaned one)."""
+    from .layout import page_map, plan
+    workers = workers or max(1, (os.cpu_count() or 2) // 2)
+    dpis = []
+    for p in paths:
+        d = image_dpi(p) or src_dpi
+        if not d:
+            raise RuntimeError(t("{path} does not say its resolution (give --src-dpi)", path=p))
+        dpis.append(float(src_dpi or d))
+    os.makedirs(out_dir, exist_ok=True)
+    if plain_dir:
+        os.makedirs(plain_dir, exist_ok=True)
+    pool = lambda: ProcessPoolExecutor(workers, mp_context=multiprocessing.get_context("spawn"))  # noqa: E731
+    import tempfile
+    with tempfile.TemporaryDirectory() as tmp, pool() as ex:
+        pngs = [os.path.join(tmp, f"{i:05d}.png") for i in range(len(paths))]
+        analyses, wiped, colour = [], [], []
+        for i, (a, wp, col) in enumerate(ex.map(_layout_analyse, [(p, _image_side(p), deskew, pngs[i], bool(plain_dir))
+                                                                  for i, p in enumerate(paths)])):
+            analyses.append(a); wiped.append(wp); colour.append(col)
+            if progress:
+                progress(i + 1, len(paths), "analyse")
+        pages, info = plan(analyses, dpis, size, dpi, binding)
+        pages.sort(key=lambda d: d["scan"])
+        stem = lambda j: os.path.splitext(os.path.basename(paths[j]))[0] + ".jpg"   # noqa: E731
+        jobs = [(pngs[p["scan"]], os.path.join(out_dir, stem(p["scan"])), analyses[p["scan"]]["parts"][0], p, quality,
+                 os.path.join(plain_dir, stem(p["scan"])) if plain_dir else None) for p in pages]
+        rows = []
+        for i, ((lost, lost_text), p) in enumerate(zip(ex.map(_layout_page, jobs), pages)):
+            j = p["scan"]
+            a = analyses[j]
+            m = page_map(a["parts"][0], p, a["w"], a["h"])
+            rows.append(dict(name=os.path.basename(paths[j]), src_w=a["w"], src_h=a["h"], out_w=p["canvas"][0],
+                             out_h=p["canvas"][1], **{k: round(v, 6) for k, v in zip("abcdef", m)},
+                             angle=a["parts"][0]["angle"], wiped=wiped[j], lost=lost, lost_text=lost_text,
+                             colour=int(colour[j])))
+            if progress:
+                progress(i + 1, len(pages), "pages")
+    return rows, info
