@@ -5,7 +5,7 @@ Four steps from a scanned book to a readable PDF.
 ## 1. Install the extension
 
 Install the [Refolio extension](https://marketplace.visualstudio.com/items?itemName=yoshida-kd.refolio) in VS Code.
-As a beta, it is published as a pre-release on the Marketplace. For now it is for Linux (x64).
+For now it is for Linux (x64).
 
 ## 2. Set up
 
@@ -16,7 +16,7 @@ about 0.4 GB of disk.
 
 Right-click a scanned PDF in the Explorer and choose **Refolio: Make a clean PDF**. It is in the Command Palette too.
 
-The result is saved beside the scan with `.refolio` added to the name (`book.pdf` → `book.refolio.pdf`). The scan
+The result is saved beside the scan with `_refolio` added to the name (`book.pdf` → `book_refolio.pdf`). The scan
 itself is not changed. A 76-page book scanned at 600 dpi takes about two minutes.
 
 ## 4. Check
@@ -32,4 +32,4 @@ You can also ask an AI assistant such as Claude Code to “make this PDF readabl
 ## Read next
 
 - [Scanning tips](../scanning/): small changes to how you scan make a large difference.
-- [Guide](../guide/): what Refolio does, the settings, and what the beta cannot do yet.
+- [Guide](../guide/): what Refolio does, the settings, and what it cannot do yet.

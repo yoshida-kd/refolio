@@ -4,13 +4,13 @@ Refolio is a VS Code extension that turns PDFs of bound books — scanned or pho
 are split at the gutter; skew, page curl near the spine and the binding shadow are corrected; the whole book gets one
 layout. Everything runs on your machine; scans are never sent anywhere.
 
-This is a **beta**. Please report what you notice in the [issues](https://github.com/yoshida-kd/refolio/issues).
+Please report what you notice in the [issues](https://github.com/yoshida-kd/refolio/issues).
 Installing and a first run are in the [quick guide](../quickstart/).
 
 ## Use
 
 Right-click a scanned PDF in the Explorer and choose **Refolio: Make a clean PDF** (it is in the Command Palette
-too). Progress is shown in a notification. The result is saved beside the scan as `book.refolio.pdf`; the scan itself
+too). Progress is shown in a notification. The result is saved beside the scan as `book_refolio.pdf`; the scan itself
 is not changed. Press **Open** when it is done to see it in the viewer. The PDFs you processed are also listed in the
 Refolio view.
 
@@ -29,8 +29,8 @@ Change them by clicking them under **Settings** in the sidebar.
 
 - **Output folder**: beside the scan, a folder such as “out” beside the scan, or one folder you choose. When a whole
   folder goes to one folder you chose, its subfolders are kept.
-- **File name**: `{name}` is the name of the scan. The default `{name}.refolio` makes `book.pdf` into
-  `book.refolio.pdf`. With a separate output folder, `{name}` alone keeps the scan's name.
+- **File name**: `{name}` is the name of the scan. The default `{name}_refolio` makes `book.pdf` into
+  `book_refolio.pdf`. With a separate output folder, `{name}` alone keeps the scan's name.
 
 ## What Refolio does
 
@@ -56,7 +56,7 @@ Each one is changed by clicking it under **Settings** in the sidebar.
 | Setting | Default | |
 |---|---|---|
 | Output folder | beside the scan | Where the results go. |
-| File name | `{name}.refolio` | The name of a result; `{name}` is the name of the scan. |
+| File name | `{name}_refolio` | The name of a result; `{name}` is the name of the scan. |
 | Super-resolution | on | Super-resolution for pages below 300 dpi. |
 | Image quality | 80 | Image quality of the pages (JPEG). Higher makes larger files. |
 
@@ -65,7 +65,7 @@ Each one is changed by clicking it under **Settings** in the sidebar.
 You can ask an AI assistant such as Claude Code to “make this PDF readable with Refolio”. Refolio comes with a
 [reference](../reference/) written for assistants; using Refolio from the command line is described there too.
 
-## Not yet in the beta
+## Not there yet
 
 - **Vertically set (right-bound) books** are not detected yet; pages go left to right.
 - Scans from **overhead scanners** (ScanSnap SV600 and the like) have not been tested.

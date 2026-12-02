@@ -2,7 +2,7 @@
 
 **製本された本のスキャンを、字の形を変えずに、見やすく検索できる PDF にします。**
 
-[English](README.md) · **β版**（プレリリース） · 解説: [yoshida-kd.github.io/refolio](https://yoshida-kd.github.io/refolio/ja/)
+[English](README.md) · 解説: [yoshida-kd.github.io/refolio](https://yoshida-kd.github.io/refolio/ja/)
 
 見開きで、あるいは1頁ずつスキャン・コピーした本から、読みやすい PDF を作ります。見開きは喉元で2頁に分け、
 傾きを直し、紙の外を切り落とし、本全体で一つの定型の用紙に、文字の塊がどの頁でも同じ位置に来るように置きます。
@@ -28,7 +28,7 @@
 
 Refolio は字を描きません。どの処理も、画素を幾何的に動かす（分ける・回す・切る・反りを伸ばす・用紙に置く）か、
 なめらかな明るさの倍率を掛ける（影・紙）かのどちらかです。新しい画素を作るのは超解像だけで、その頁は字ごとに
-元のスキャンと照らし合わせます。元のスキャンは上書きせず、結果は隣に置きます（`book.pdf` → `book.refolio.pdf`）。
+元のスキャンと照らし合わせます。元のスキャンは上書きせず、結果は隣に置きます（`book.pdf` → `book_refolio.pdf`）。
 
 ## はじめ方
 
@@ -55,23 +55,23 @@ Refolio は字を描きません。どの処理も、画素を幾何的に動か
 | `refolio.superResolution` | オン | 300dpi 未満の灰色の頁に超解像を使う（エンジンが入っていれば）。 |
 | `refolio.quality` | 80 | 頁の JPEG の画質。 |
 | `refolio.outputFolder` | 空 | 結果を置く場所。空なら元の PDF の隣、`out` のような名前なら元の PDF の隣のそのフォルダ、絶対パスならそのフォルダ。 |
-| `refolio.outputName` | `{name}.refolio` | 結果の名前。`{name}` が元の PDF の名前に置き換わる。 |
+| `refolio.outputName` | `{name}_refolio` | 結果の名前。`{name}` が元の PDF の名前に置き換わる。 |
 | `refolio.command` | 空 | 拡張が作る環境の代わりに使う `refolio` コマンド。 |
 | `refolio.installFrom` | 空 | 「セットアップ」で、PyPI の同じ版の `refolio` の代わりに入れるもの。 |
 
 ## AI エージェントとコマンドラインから
 
-拡張のすることは、すべて `refolio` コマンドを通します（PyPI にもあります: `pip install --pre refolio`）。セットアップのあとは
+拡張のすることは、すべて `refolio` コマンドを通します（PyPI にもあります: `pip install refolio`）。セットアップのあとは
 VS Code のターミナルからそのまま使えます。`--json` を付けると JSON Lines（`progress` の行のあと、`result` か
 `error` が1行）を出し、`refolio docs` は AI エージェント向けのリファレンスを出すので、Claude Code などの
 エージェントに任せられます。
 
 ```
-refolio make book.pdf book.refolio.pdf --json
+refolio make book.pdf book_refolio.pdf --json
 refolio make book.pdf out.pdf --size b5 --ocr off
 ```
 
-## β版でまだできないこと
+## まだできないこと
 
 - **縦書き（右綴じ）の本。** コマンドラインで `--binding right` を付けない限り、頁は左から右の順になります。
   拡張はまだ自動で判別しません。

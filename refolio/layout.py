@@ -13,7 +13,7 @@ import cv2
 import numpy as np
 
 from . import dewarp as dw
-from .geometry import estimate_skew, rotate
+from .geometry import estimate_skew, rotate, straighten, straighten_matrix, vertical_lean
 from .gutter import consistent, find_split
 from .illum import page_box
 from .margins import page_number, text_box
@@ -67,12 +67,12 @@ def is_spread(gray, sp, prior="spread"):
 def _half(gray, part):
     """The half of the scan for part, straightened (as analysed)."""
     img = gray[:, part["x0"]:part["x1"]]
-    if part["angle"]:
-        img, _ = rotate(img, part["angle"])
+    if part["angle"] or part.get("shear"):
+        img, _ = straighten(img, part["angle"], part.get("shear", 0.0))
     return img
 
 
-def analyse(gray, split="auto", prior="spread", dewarp="auto", side=None, deskew=True, margin=.03):
+def analyse(gray, split="auto", prior="spread", dewarp="auto", side=None, deskew=True, margin=.03, bend=True):
     """gray: one scan as shown (orient). Returns dict(w, h, spread, split, parts=[dict(side, x0, x1, angle, box,
     text)]): side "L"/"R" for the halves of a spread, "S" for a single page; box (x0, y0, x1, y1) is the paper in the
     straightened half; text the text block inside box (None on a page without text).
@@ -80,7 +80,9 @@ def analyse(gray, split="auto", prior="spread", dewarp="auto", side=None, deskew
     dewarp auto|on|off: page curl near the spine (halves of a spread only; auto: when it is visible, DEWARP_*).
     A dewarped part carries dewarp=dict(dy, stretch, size) and its box and text are on the dewarped half.
     side "L"/"R"/"S": the image is one page already cut out of a spread (layout_images); never split.
-    deskew False: the angle stays 0 (pages already straightened). margin: illum.page_box's."""
+    deskew False: the angle stays 0 (pages already straightened). margin: illum.page_box's.
+    bend False: the dewarp only widens the glyphs at the spine, never moves lines up or down (layout_images: the line
+    field's fit errors moved straight lines and names, METI 2019 92_L 企画係長, 54_R 調整担当)."""
     H, W = gray.shape
     if side:
         sp = None
@@ -93,11 +95,19 @@ def analyse(gray, split="auto", prior="spread", dewarp="auto", side=None, deskew
     parts = []
     for side, x0, x1, spine in halves:
         img = gray[:, x0:x1]
-        a = estimate_skew(img) if deskew else 0.0
+        a = 0.0
+        if deskew:                   # a long level rule, when there is one, says it better than the lines of print
+            level = vertical_lean(cv2.transpose(img))            # (2019 index: lines 0.13-0.23 deg off the rules)
+            a = float(np.degrees(np.arctan(level))) if level is not None else estimate_skew(img)
         if abs(a) < SKEW_MIN:
             a = 0.0
-        else:
-            img, _ = rotate(img, a)
+        sh = 0.0
+        if deskew:
+            lean = vertical_lean(rotate(img, a)[0] if a else img)
+            if lean is not None and abs(lean) >= np.tan(np.radians(SKEW_MIN)):
+                sh = -lean
+        if a or sh:
+            img, _ = straighten(img, a, sh)
         b0 = page_box(img, spine, margin=margin)
         warp = None
         if side != "S" and dewarp != "off":
@@ -107,7 +117,7 @@ def analyse(gray, split="auto", prior="spread", dewarp="auto", side=None, deskew
                 # lines are moved only where they visibly bend: on a page dewarped for its squeezed glyphs alone,
                 # the line field's fit errors moved each name up or down on its own (test book 2013 180, 2026-11-29:
                 # bend 0.24 glyph heights, straight lines in the scan came out wavy)
-                vertical = dewarp == "on" or dy >= DEWARP_DY
+                vertical = bend and (dewarp == "on" or dy >= DEWARP_DY)
                 if not vertical:
                     out, mx, _my, info = dw.dewarp(img, spine, vertical=False, **DEWARP_METHOD)
                 warp = dict(dy=round(dy, 3), stretch=round(info["stretch_max"], 3), size=[out.shape[1], out.shape[0]],
@@ -115,7 +125,7 @@ def analyse(gray, split="auto", prior="spread", dewarp="auto", side=None, deskew
                 img = out
         b = page_box(img, spine, margin=margin)
         tb = text_box(img[b[1]:b[3], b[0]:b[2]], outer={"right": "left", "left": "right"}.get(spine))
-        parts.append(dict(side=side, x0=int(x0), x1=int(x1), angle=round(a, 3), box=[int(v) for v in b], text=tb,
+        parts.append(dict(side=side, x0=int(x0), x1=int(x1), angle=round(a, 3), shear=round(sh, 5), box=[int(v) for v in b], text=tb,
                           dewarp=warp, paper=[int(b0[2] - b0[0]), int(b0[3] - b0[1])]))
     return dict(w=W, h=H, spread=bool(sp), split=sp.to_dict() if sp else None, parts=parts)
 
@@ -296,13 +306,8 @@ def cut(img, part, s=1.0, white=255, base=None):
     are the analysed ones; they are not carried between processes: 2 MB a page)."""
     x0, x1 = round(part["x0"] * s), round(part["x1"] * s)
     half = img[:, x0:x1]
-    if part["angle"]:
-        if half.ndim == 2:
-            half, _ = rotate(half, part["angle"], white)
-        else:
-            h, w = half.shape[:2]
-            M = cv2.getRotationMatrix2D((w / 2, h / 2), part["angle"], 1)
-            half = cv2.warpAffine(half, M, (w, h), flags=cv2.INTER_CUBIC, borderValue=(white,) * 3)
+    if part["angle"] or part.get("shear"):
+        half, _ = straighten(half, part["angle"], part.get("shear", 0.0), white)
     if part.get("dewarp"):
         spine = "right" if part["side"] == "L" else "left"
         _, mx, my, _ = dw.dewarp(_half(base, part), spine, vertical=part["dewarp"].get("vertical", True),
@@ -436,7 +441,8 @@ def clear_outer(view_img, part, s=1.0, dark=160, pad=.02):
     small = cv2.resize(g, (w // q, h // q), interpolation=cv2.INTER_AREA)
     m = small < dark
     ch = char_height(m) or max(8, h // q // 60)
-    band = m[:, :limit // q] if left else m[:, (w - limit) // q:]
+    band_x0 = 0 if left else (w - limit) // q
+    band = m[:, band_x0:band_x0 + limit // q] if left else m[:, band_x0:]
     n, lab, st, _ = cv2.connectedComponentsWithStats(band.astype(np.uint8), connectivity=8)
     tg = small < TAB_GREY
     tg = tg[:, :limit // q] if left else tg[:, (w - limit) // q:]
@@ -452,10 +458,44 @@ def clear_outer(view_img, part, s=1.0, dark=160, pad=.02):
     bw, bh = band.shape[1], band.shape[0]
     edge = (st[:, 1] <= 1) | (st[:, 1] + st[:, 3] >= bh - 1) | \
         ((st[:, 0] <= 1) if left else (st[:, 0] + st[:, 2] >= bw - 1))     # the dark corner of a curled page
-    glyph = np.vstack([st[(wide | row) & ~edge], tab])
+    # grain: the scan's dark ground and the stacked page edges come out of view as glyph-sized specks in a light grey
+    # field (METI 2009 160_L, 2019 76_L); such a speck sat in a "row" with its neighbours and stopped the wipe at the
+    # page's edge. Light grey (160-230) around a mark, over two glyphs: around the glyphs of the text at most .06
+    # (95th percentile, 2009 / 2019), around the specks .06 to .45, mostly over .12. Over .1 is grain, not a glyph.
+    k = int(2 * ch) | 1
+    lgrey = cv2.blur(((small >= dark) & (small < TAB_GREY)).astype(np.float32), (k, k))
+    lgrey = lgrey[:, band_x0:band_x0 + bw]
+    cxs = np.clip(st[:, 0] + st[:, 2] // 2, 0, bw - 1)
+    cys = np.clip(st[:, 1] + st[:, 3] // 2, 0, bh - 1)
+    grain = lgrey[cys, cxs] > .1
+    inner = (st[:, 0] + st[:, 2]) * q >= t[0] - ch * q if left else (st[:, 0] + band_x0) * q <= t[2] + ch * q
+    grain &= ~inner                                              # beside the text block a mark is print (2009 108_L 室)
+    mark = (wide | row) & ~grain
+    glyph = np.vstack([st[mark & ~edge], tab])
     if len(glyph):
         reach = glyph[:, 0].min() if left else bw - (glyph[:, 0] + glyph[:, 2]).max()
         limit = min(limit, reach * q - p)
+    # the wipe never cuts a mark in two: its edge moves to `pad` short of any mark it would cross (2009 108_L, 144_L:
+    # the first glyph of a line stood out of the text block's 1st percentile and lost its left half). The marks are
+    # joined over a third of a glyph first: at 1/4 a glyph's thin strokes fade and it falls apart into pieces
+    kj = max(3, int(ch / 3)) | 1
+    more = int(2 * ch)                                           # past the band, so a mark across its edge is seen
+    wide_band = m[:, :band_x0 + bw + more] if left else m[:, max(0, band_x0 - more):]
+    jn, _, js, _ = cv2.connectedComponentsWithStats(cv2.dilate(wide_band.astype(np.uint8),
+                                                               np.ones((kj, kj), np.uint8)), connectivity=8)
+    js = js[1:]
+    if not left:
+        js[:, 0] -= band_x0 - max(0, band_x0 - more)             # in band coordinates
+    js = js[(js[:, 3] <= 4 * ch) & (js[:, 1] > 1) & (js[:, 1] + js[:, 3] < bh - 1)]   # not a stripe, not the corner
+    for _ in range(20):
+        if limit <= 0:
+            break
+        cut_at = limit / q if left else (w - limit) / q - band_x0
+        crossed = (js[:, 0] < cut_at) & (js[:, 0] + js[:, 2] > cut_at)
+        if not crossed.any():
+            break
+        reach = js[crossed, 0].min() if left else bw - (js[crossed, 0] + js[crossed, 2]).max()
+        limit = min(limit - 1, reach * q - p)
     if limit <= 0:
         return view_img
     out = view_img.copy()
@@ -463,6 +503,88 @@ def clear_outer(view_img, part, s=1.0, dark=160, pad=.02):
         out[:, :limit] = 255
     else:
         out[:, w - limit:] = 255
+    x0 = 0 if left else band_x0 * q                              # a tab in the wiped part stays as it was
+    for tx, ty, tw, th, _ in tab:
+        ys, xs = slice(ty * q, (ty + th) * q), slice(x0 + tx * q, x0 + (tx + tw) * q)
+        out[ys, xs] = view_img[ys, xs]
+    return out
+
+
+def clear_spine(view_img, part, s=1.0, dark=160, pad=.7, lean=.1):
+    """White over the margin at the spine of a page cut out of a spread (layout_images), beyond the last print of
+    each row: the grain the binding shadow leaves beside the last column and its wedge in the top corner (METI 2019
+    134_L, 2026-12-02). Print: a mark of glyph size (.3 to 3 glyphs high, .25 to 4 wide) on white paper (light grey
+    160-230 over at most `lean` of the two glyphs around it: grain is a light grey field, see clear_outer); a mark at
+    least half a glyph high and wide in a row with print, within 2.5 glyphs of it and .8 glyph up or down, followed
+    out along the line (a glyph sunk in the shadow sits in grain and lower: 2009 110_L, 文 at the end of a name; the
+    specks of grain are smaller); and any larger mark that ends within half a glyph of the text block's spine side (a
+    figure, a rule; the grey wedge where the page lifts reaches past it).
+    Each row is wiped from `pad` glyphs beyond the last print within 1.5 glyphs above or below it, and never inside
+    the text block's width in a row with print or beside the block (its height and a glyph more); a row with no
+    print near, above or below the block, in its spine half (the wedge reaches into the text's width). Print and the pixels next to it are never changed. Returns the image (a copy if changed)."""
+    if part["side"] not in ("L", "R") or not part.get("text"):
+        return view_img
+    g = view_img if view_img.ndim == 2 else cv2.cvtColor(view_img, cv2.COLOR_BGR2GRAY)
+    h, w = g.shape
+    q = 2 if w > 2000 else 1          # at 1/4 the thin strokes of a glyph fade and it falls apart (2019 柱の「庁」)
+    flip = part["side"] == "R"                                    # work with the spine on the right
+    small = cv2.resize(g, (w // q, h // q), interpolation=cv2.INTER_AREA)
+    if flip:
+        small = small[:, ::-1]
+    sh, sw = small.shape
+    t = [round(v * s) for v in part["text"]]
+    text_end = (w - t[0] if flip else t[2]) // q                  # the text block's spine side, small and flipped
+    m = small < dark
+    ch = char_height(m) or max(8, sh // 60)
+    n, lab, st, _ = cv2.connectedComponentsWithStats(m.astype(np.uint8), connectivity=8)
+    st = st[1:]
+    x, y, bw, bh = st[:, 0], st[:, 1], st[:, 2], st[:, 3]
+    e = max(2, round(.2 * ch))                                   # at the edge (the wedge stopped 2 px short)
+    edge = (x <= e) | (y <= e) | (x + bw >= sw - e) | (y + bh >= sh - e)
+    sized = (bh >= .3 * ch) & (bh <= 3 * ch) & (bw >= .25 * ch) & (bw <= 4 * ch) & ~edge
+    big = ((bh > 3 * ch) | (bw > 4 * ch)) & ~edge & (x + bw <= text_end + .5 * ch)
+    k = int(2 * ch) | 1
+    lgrey = cv2.blur(((small >= dark) & (small < TAB_GREY)).astype(np.float32), (k, k))
+    on_white = lgrey[np.clip(y + bh // 2, 0, sh - 1), np.clip(x + bw // 2, 0, sw - 1)] <= lean
+    printed = (sized & on_white) | big
+    glyphlike = sized & (bh >= .5 * ch) & (bw >= .5 * ch)
+    cy = y + bh / 2
+    for _ in range(50):                                           # along the row, out to the spine
+        src = np.nonzero(printed)[0]
+        cand = np.nonzero(glyphlike & ~printed)[0]
+        add = [i for i in cand if ((np.abs(cy[src] - cy[i]) < .8 * ch) & (x[i] - (x[src] + bw[src]) < 2.5 * ch)
+                                   & (x[i] + bw[i] > x[src])).any()]
+        if not add:
+            break
+        printed[add] = True
+    if not printed.any():
+        return view_img
+    right = np.full(sh, -1, np.int64)                             # per row: the right end of its print
+    for i in np.nonzero(printed)[0]:
+        y0, y1 = max(0, int(y[i] - 1.5 * ch)), min(sh, int(y[i] + bh[i] + 1.5 * ch))
+        right[y0:y1] = np.maximum(right[y0:y1], x[i] + bw[i])
+    empty = right < 0
+    start = right + int(round(pad * ch))
+    # nothing inside the text block's width is wiped in a row with print, nor beside the block: a line sunk in the
+    # shadow sits in grain as a whole and is not told from it (2009 186_R 主任方式審査専, 134_L 昭 徳), nor is the first
+    # glyph of a running head at the spine (2009 186_R 特); a row with no print near, above or below the block: the
+    # spine half (the wedge)
+    inside = ~empty
+    inside[max(0, int(t[1] // q - ch)):min(sh, int(t[3] // q + ch))] = True
+    start[inside] = np.maximum(start[inside], text_end + int(round(.3 * ch)))
+    start[~inside] = sw // 2
+    start = np.minimum(sw, start)
+    keep = np.isin(lab, np.nonzero(printed)[0] + 1)
+    wipe = (np.arange(sw)[None, :] >= start[:, None]) & ~keep
+    if not wipe.any():
+        return view_img
+    if flip:
+        wipe, keep = wipe[:, ::-1], keep[:, ::-1]
+    full = cv2.resize(wipe.astype(np.uint8), (w, h), interpolation=cv2.INTER_NEAREST).astype(bool)
+    near = cv2.dilate(cv2.resize(keep.astype(np.uint8), (w, h), interpolation=cv2.INTER_NEAREST),
+                      np.ones((2 * q + 1, 2 * q + 1), np.uint8)).astype(bool)
+    out = view_img.copy()
+    out[full & ~near] = 255
     return out
 
 
@@ -538,14 +660,57 @@ def page_map(part, page, src_w, src_h):
     if part.get("dewarp"):
         raise ValueError("a dewarped page has no affine map")
     w = part["x1"] - part["x0"]
-    M = cv2.getRotationMatrix2D((w / 2, src_h / 2), part["angle"], 1) if part["angle"] else np.float64([[1, 0, 0], [0, 1, 0]])
-    M = np.asarray(M, float).copy()
+    M = straighten_matrix(w, src_h, part["angle"], part.get("shear", 0.0)).copy()
     M[:, 2] += M[:, :2] @ [-part["x0"], 0]                 # the half starts at x0
     M[:, 2] -= part["box"][:2]                               # trimmed to the paper
     r, (px, py) = page["r"], page["pos"]
     A = M * r
     A[:, 2] += (px, py)
     return [float(v) for v in A.ravel()]
+
+
+GRID_STEP = 32           # source pixels between the points of a dewarped page's grid (a third of a glyph at 600 dpi)
+
+
+def dewarp_grid(gray, part, step=GRID_STEP):
+    """For a dewarped part: where the points of a regular grid on the scan (every `step` pixels, from 0 to the last
+    multiple of step at or past the edge) land on the dewarped half, (ny, nx, 2) in that half's pixels. The dewarp
+    is measured again on the scan as analysed (gray), as cut does. layout_images places it with place_grid; a point
+    in between is found bilinearly from the four around it (the warp is smooth: within a pixel, see the tests)."""
+    from .geometry import _invert_map
+    H, W = gray.shape
+    spine = "right" if part["side"] == "L" else "left"
+    _, mx, my, _ = dw.dewarp(_half(gray, part), spine, vertical=part["dewarp"].get("vertical", True),
+                             **DEWARP_METHOD)
+    xs, ys = np.arange(0, W + step, step), np.arange(0, H + step, step)
+    gx, gy = np.meshgrid(xs, ys)
+    M = straighten_matrix(part["x1"] - part["x0"], H, part["angle"], part.get("shear", 0.0))
+    pts = np.c_[gx.ravel() - part["x0"], gy.ravel()] @ M[:, :2].T + M[:, 2]
+    g = _invert_map((mx, my), pts).reshape(len(ys), len(xs), 2)
+    # the last column / row lies past the scan, where the warp's strongest stretch (at the spine) carried on too far
+    # (2009 160_L: 115 px for a 32 px step): carried on from the two inside it, so the cell up to the edge is straight
+    if xs[-1] > W - 1 and len(xs) > 2:
+        g[:, -1] = 2 * g[:, -2] - g[:, -3]
+    if ys[-1] > H - 1 and len(ys) > 2:
+        g[-1] = 2 * g[-2] - g[-3]
+    return g
+
+
+def place_grid(grid, part, page):
+    """dewarp_grid's points on the output page, and the affine (a..f) that fits them best (least squares)."""
+    r, (px, py) = page["r"], page["pos"]
+    out = (grid - np.asarray(part["box"][:2], float)) * r + (px, py)
+    return out
+
+
+def fit_affine(grid_out, step=GRID_STEP):
+    """The affine (a, b, c, d, e, f) closest to a grid of output points on the regular source grid."""
+    ny, nx, _ = grid_out.shape
+    gx, gy = np.meshgrid(np.arange(nx) * step, np.arange(ny) * step)
+    A = np.c_[gx.ravel(), gy.ravel(), np.ones(gx.size)]
+    cx, *_ = np.linalg.lstsq(A, grid_out[..., 0].ravel(), rcond=None)
+    cy, *_ = np.linalg.lstsq(A, grid_out[..., 1].ravel(), rcond=None)
+    return [float(v) for v in (*cx, *cy)]
 
 
 def put(crop, page, s=1.0, white=255):

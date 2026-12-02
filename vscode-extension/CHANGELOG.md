@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.1.4 — refolio 0.1.4
+
+The first release that is not a pre-release.
+
+- Deskew also straightens a scan that is sheared, not only turned: the lines of print were level but the column
+  rules leaned 0.15 to 0.5 degrees, on most pages of the test books. The page is turned by a long level rule (or the
+  lines of print) and its upright rules are then made upright; `refolio layout` records both in the map.
+- The grainy strip the scanner's ground and the stacked page edges leave along the outer edge is removed; before,
+  its specks were taken for glyphs and stopped the cleanup at the page's edge. The page's own thumb tabs stay.
+- `refolio layout`: the grey wedge in the top corner at the spine and the grain beside the last column are removed.
+  Nothing inside the text block is touched, also where a line has sunk into the shadow.
+- `refolio layout --dewarp auto` (off by default): the glyphs squeezed by the page curl at the spine are widened
+  back where the curl is visible (lines are not moved). Such a page's map is not affine: its row names a grid file
+  (`grid/<name>.json`) with the output position of every 32nd scan pixel, bilinear in between.
+- The default name of a result is `{name}_refolio` (`book.pdf` → `book_refolio.pdf`), without a second dot, which
+  some programs took for the end of the name. A name you set yourself is kept. Results made with the old default
+  (`book.refolio.pdf`) are still recognised as results when a folder is made.
+
 ## 0.1.3 (pre-release) — refolio 0.1.3b1
 
 - Lines along the page's edge (the corner of the scan, a line at the top or bottom) are removed from the margins;

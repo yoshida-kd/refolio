@@ -2,7 +2,7 @@
 
 **Turn scans of bound books into clean, searchable PDFs — without changing a glyph.**
 
-[日本語](README.ja.md) · **Beta** (pre-release) · Guide: [yoshida-kd.github.io/refolio](https://yoshida-kd.github.io/refolio/)
+[日本語](README.ja.md) · Guide: [yoshida-kd.github.io/refolio](https://yoshida-kd.github.io/refolio/)
 
 You scanned or photocopied a book, open as spreads or page by page. Refolio makes a PDF that is easier to read:
 each spread split into its two pages at the gutter, straightened, trimmed, placed on one standard paper size with
@@ -30,7 +30,7 @@ want, an invisible text layer for search and copy. It runs on your machine; noth
 Refolio never draws a glyph. Every step either moves pixels geometrically (split, rotate, trim, flatten the curl,
 place on the paper) or multiplies them by a smooth brightness gain (shadow, paper). Super-resolution is the only
 step that makes new pixels, and its pages are checked glyph by glyph against the scan. Your scan is never
-overwritten: the result goes next to it (`book.pdf` → `book.refolio.pdf`).
+overwritten: the result goes next to it (`book.pdf` → `book_refolio.pdf`).
 
 ## Getting started
 
@@ -57,23 +57,23 @@ to install the text recognition (NDLOCR-Lite and its models, about 0.5 GB). To r
 | `refolio.superResolution` | on | Super-resolution for grey pages scanned below 300 dpi, when its engine is installed. |
 | `refolio.quality` | 80 | JPEG quality of the pages. |
 | `refolio.outputFolder` | empty | Where results go: empty is beside the scan; a name such as `out` is that folder beside the scan; an absolute path is that folder. |
-| `refolio.outputName` | `{name}.refolio` | The name of a result; `{name}` is the name of the scan. |
+| `refolio.outputName` | `{name}_refolio` | The name of a result; `{name}` is the name of the scan. |
 | `refolio.command` | empty | A `refolio` command to use instead of the environment the extension sets up. |
 | `refolio.installFrom` | empty | What *Set up* installs instead of the matching `refolio` from PyPI. |
 
 ## For AI agents and the command line
 
-Everything the extension does goes through the `refolio` command (also on PyPI: `pip install --pre refolio`). After
+Everything the extension does goes through the `refolio` command (also on PyPI: `pip install refolio`). After
 *Set up*, it is on the PATH of VS Code's terminal. With `--json` it prints JSON Lines (`progress`, then one
 `result` or `error`), and `refolio docs` prints a reference written for AI agents, so Claude Code or any agent
 can run it for you:
 
 ```
-refolio make book.pdf book.refolio.pdf --json
+refolio make book.pdf book_refolio.pdf --json
 refolio make book.pdf out.pdf --size b5 --ocr off
 ```
 
-## Beta: what is not there yet
+## Not there yet
 
 - **Vertical text (right-bound books).** Pages come out in left-to-right order unless you give
   `--binding right` on the command line; the extension does not detect it yet.

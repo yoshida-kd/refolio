@@ -161,6 +161,48 @@ def test_clear_outer_stops_before_a_page_number_at_the_outer_corner():
     assert np.array_equal(out[1270:1340, 30:150], img[1270:1340, 30:150])
 
 
+def _grain(rng, shape):
+    """Grain of a binding shadow after view: glyph-sized grey-and-dark specks in a light grey field."""
+    g = np.where(rng.random(shape) < .35, 200, 255).astype(np.uint8)
+    for _ in range(shape[0] * shape[1] // 900):
+        y, x = rng.integers(0, shape[0] - 14), rng.integers(0, shape[1] - 14)
+        g[y:y + rng.integers(6, 14), x:x + rng.integers(6, 14)] = 90
+    return g
+
+
+def test_clear_outer_wipes_grain_at_the_outer_edge_and_keeps_glyphs():
+    """Glyph-sized specks of grain along the outer edge do not stop the wipe (METI 2009 160_L)."""
+    rng = np.random.default_rng(5)
+    img = _outer_page()
+    img[:, 20:110] = _grain(rng, (1400, 90))
+    part = dict(side="L", text=[200, 200, 900, 1200])
+    out = layout.clear_outer(img, part)
+    assert (out[:, :150] == 255).all()
+    assert np.array_equal(out[:, 150:], img[:, 150:])
+
+
+def test_clear_spine_wipes_the_grain_beyond_the_text_and_the_wedge_and_keeps_print():
+    """At the spine of a left page: a strip of grain beside the last column and a grey wedge above the text go;
+    every glyph stays, also one sunk in grain at the end of a line inside the text block."""
+    rng = np.random.default_rng(6)
+    img = _outer_page()                                       # text block x 200-900, y 200-1200
+    img[:, 930:990] = _grain(rng, (1400, 60))                 # the grain beyond the last column
+    wedge = _grain(rng, (150, 300))
+    img[20:170, 690:990] = np.minimum(img[20:170, 690:990], wedge)
+    sunk = img[620:660, 850:890].copy()
+    img[600:680, 830:900] = np.minimum(img[600:680, 830:900], _grain(rng, (80, 70)))
+    img[620:660, 850:890] = np.minimum(img[620:660, 850:890], sunk)
+    before = img.copy()
+    part = dict(side="L", text=[200, 200, 900, 1200])
+    out = layout.clear_spine(img, part)
+    ink = before < 128
+    glyphs = np.zeros_like(ink)
+    glyphs[200:1200, 200:890] = ink[200:1200, 200:890]
+    assert ((out < 128) | ~glyphs).all()                      # no glyph pixel wiped, the sunk one either
+    assert (out[180:1220, 940:1000] == 255).mean() > .95      # the grain beside the text
+    assert (out[20:150, 700:1000] == 255).mean() > .95        # the wedge above it
+
+
 def test_clear_edges_wipes_the_page_edge_and_keeps_rules_and_folios():
     # a single-page scan (0.1.2b1 trial, ch.11 p. 10): the page's edge left as an L at a corner and a broken line
     # along the bottom, both touching the border; a rule printed in the top margin and a page number stay
@@ -178,6 +220,47 @@ def test_clear_edges_wipes_the_page_edge_and_keeps_rules_and_folios():
     assert (out[h - 3:h, 300:900] == 255).all()
     assert np.array_equal(out[130:160, 200:900], img[130:160, 200:900])   # the printed rule
     assert np.array_equal(out[h - 90:h - 20, 480:600], img[h - 90:h - 20, 480:600])   # the page number
+
+
+def test_layout_images_dewarp_grid_sends_marks_to_the_output(tmp_path):
+    """A right page with page curl at the spine, flattened (--dewarp on): the grid file sends marks in the curl (near
+    the spine) to where they are in the output and in the plain output, within 4 px (a square in the curl is stretched
+    unevenly, so its centre of ink moves a little off the mapped centre), and the grid's edge rows and columns carry
+    on from the inside (METI 2009 50_R: the column at x = 0 had drifted by hundreds of pixels)."""
+    import csv
+    import json
+    from refolio.book import layout_images
+    from refolio.cli import _write
+    g = spread(W=2400, H=1700, shadow=.3, curl=1.5)[0][:, 1200:].copy()
+    marks = [(150, 400), (150, 1300), (200, 850), (700, 850)]               # the first two in the curl
+    for x, y in marks:
+        g[y - 14:y + 14, x - 14:x + 14] = 0
+    path = str(tmp_path / "p_R.png")
+    cv2.imwrite(path, g)
+    rows, _ = layout_images([path], str(tmp_path / "out"), src_dpi=200, dpi=200, workers=1, dewarp="on",
+                            plain_dir=str(tmp_path / "plain"), grid_dir=str(tmp_path / "grid"))
+    _write(rows, str(tmp_path / "map.csv"))
+    r = next(csv.DictReader(open(tmp_path / "map.csv")))
+    assert r["grid"] == "grid/p_R.json" and r["dewarp"]
+    G = json.load(open(tmp_path / r["grid"]))
+    X, Y, s = np.array(G["x"]), np.array(G["y"]), G["step"]
+
+    def at(a, x, y):
+        i, j, fy, fx = int(y // s), int(x // s), y / s - y // s, x / s - x // s
+        return (a[i, j] * (1 - fx) * (1 - fy) + a[i, j + 1] * fx * (1 - fy) + a[i + 1, j] * (1 - fx) * fy
+                + a[i + 1, j + 1] * fx * fy)
+    for d in ("out", "plain"):
+        out = cv2.imread(str(tmp_path / d / "p_R.jpg"), cv2.IMREAD_GRAYSCALE)
+        solid = cv2.morphologyEx((out < 100).astype(np.uint8), cv2.MORPH_OPEN, np.ones((19, 19), np.uint8))
+        n, _, st, cen = cv2.connectedComponentsWithStats(solid)
+        cen = cen[1:]
+        for x, y in marks:
+            p = np.array([at(X, x, y), at(Y, x, y)])
+            dist = np.hypot(*(cen - p).T)
+            assert dist.min() < 4, (d, x, y, dist.min())
+    for a in (X, Y):                                          # the edges follow the inside (no drift at x = 0)
+        assert np.abs(a[:, 0] - (2 * a[:, 1] - a[:, 2])).max() < 3 and np.abs(a[0] - (2 * a[1] - a[2])).max() < 3
+        assert np.abs(a[:, -1] - (2 * a[:, -2] - a[:, -3])).max() < 3 and np.abs(a[-1] - (2 * a[-2] - a[-3])).max() < 3
 
 
 def test_layout_images_map_points_to_the_output(tmp_path):
@@ -222,6 +305,37 @@ def test_layout_images_map_points_to_the_output(tmp_path):
         ys, xs = np.nonzero(cv2.morphologyEx((plain < 128).astype(np.uint8), cv2.MORPH_OPEN, np.ones((k, k), np.uint8)))
         assert abs(xs.mean() - px) < 3 and abs(ys.mean() - py) < 3, ("plain", name)
         assert int(r["lost_text"]) == 0
+
+
+def test_layout_images_makes_a_sheared_rule_upright_and_maps_through_the_shear(tmp_path):
+    """A page sheared by the scan (the lines level, the column rule leaning 0.6 deg, as METI 2019): the rule comes
+    out upright, the map's shear is recorded and a mark still lands where the map says."""
+    import csv
+    from refolio.book import layout_images
+    from refolio.cli import _write
+    from refolio.geometry import vertical_lean
+    page = spread(W=2400, H=1700, shadow=0)[0][:, 1200:].copy()
+    h, w = page.shape
+    page[150:h - 150, w // 2 - 2:w // 2 + 2] = 0                            # a column rule, full height
+    mark = (300, 800)
+    page[mark[1] - 25:mark[1] + 25, mark[0] - 25:mark[0] + 25] = 0
+    k = .0105                                                                # tan 0.6 deg
+    S = np.float64([[1, k, -k * h / 2], [0, 1, 0]])
+    page = cv2.warpAffine(page, S, (w, h), flags=cv2.INTER_CUBIC, borderValue=255)
+    mark = tuple(S @ [*mark, 1])
+    path = str(tmp_path / "p_R.png")
+    cv2.imwrite(path, page)
+    rows, _ = layout_images([path], str(tmp_path / "out"), src_dpi=200, dpi=200, workers=1)
+    _write(rows, str(tmp_path / "map.csv"))
+    r = next(csv.DictReader(open(tmp_path / "map.csv")))
+    assert float(r["shear"]) < -.005, r["shear"]                           # recorded (less what the turn took)
+    out = cv2.imread(str(tmp_path / "out" / "p_R.jpg"), cv2.IMREAD_GRAYSCALE)
+    assert abs(vertical_lean(out)) < .001
+    a, b, c, d, e, f = (float(r[v]) for v in "abcdef")
+    px, py = a * mark[0] + b * mark[1] + c, d * mark[0] + e * mark[1] + f
+    solid = cv2.morphologyEx((out < 128).astype(np.uint8), cv2.MORPH_OPEN, np.ones((31, 31), np.uint8))
+    ys, xs = np.nonzero(solid)
+    assert abs(xs.mean() - px) < 3 and abs(ys.mean() - py) < 3, (xs.mean(), ys.mean(), px, py)
 
 
 def test_tabs_find_a_thumb_tab_and_not_lines_of_print():

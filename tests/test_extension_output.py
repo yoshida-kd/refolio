@@ -23,18 +23,19 @@ def node(expr, **values):
 
 def test_names_and_folders(tmp_path):
     src = str(tmp_path / "scans" / "book.pdf")
-    beside = {"folder": "", "name": "{name}.refolio"}
-    assert node("o.outputFor(src, r)", src=src, r=beside) == str(tmp_path / "scans" / "book.refolio.pdf")
+    beside = {"folder": "", "name": "{name}_refolio"}
+    assert node("o.outputFor(src, r)", src=src, r=beside) == str(tmp_path / "scans" / "book_refolio.pdf")
     assert node("o.outputFor(src, r)", src=src, r={"folder": "out", "name": "{name}"}) == \
         str(tmp_path / "scans" / "out" / "book.pdf")
     assert node("o.outputFor(src, r)", src=src, r={"folder": "/tmp/clean", "name": "clean-{name}.pdf"}) == \
         "/tmp/clean/clean-book.pdf"
     # a pattern without {name} is a suffix, as the old setting was; an empty one is the default
+    assert node("o.namePattern('_refolio')") == "{name}_refolio"
     assert node("o.namePattern('.refolio')") == "{name}.refolio"
-    assert node("o.namePattern('')") == "{name}.refolio"
+    assert node("o.namePattern('')") == "{name}_refolio"
     assert node("o.badName('a/{name}')") == "slash"
     assert node("o.badName('{name}?')") == "character"
-    assert node("o.badName('{name}.refolio') ?? null") is None
+    assert node("o.badName('{name}_refolio') ?? null") is None
 
 
 def _touch(root, *names):
@@ -45,8 +46,9 @@ def _touch(root, *names):
 
 
 def test_a_folder_leaves_out_its_results(tmp_path):
-    _touch(tmp_path, "a.pdf", "a.refolio.pdf", "b.pdf", "notes.txt", "sub/c.pdf", "sub/c.refolio.pdf", "sub/d.pdf")
-    rule = {"folder": "", "name": "{name}.refolio"}
+    # c.refolio.pdf: a result of the default name up to 0.1.3 ({name}.refolio), still not a scan
+    _touch(tmp_path, "a.pdf", "a_refolio.pdf", "b.pdf", "notes.txt", "sub/c.pdf", "sub/c.refolio.pdf", "sub/d.pdf")
+    rule = {"folder": "", "name": "{name}_refolio"}
     b = node("o.collect(root, r, false)", root=str(tmp_path), r=rule)
     assert [os.path.basename(s) for s, _ in b["items"]] == ["a.pdf", "b.pdf"]
     assert b["existing"] == 1 and b["skippedResults"] == 1

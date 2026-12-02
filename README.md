@@ -2,7 +2,7 @@
 
 **Turn scans of bound books into clean, searchable PDFs — without changing a glyph.**
 
-[日本語](README.ja.md) · **Beta** · Guide: [yoshida-kd.github.io/refolio](https://yoshida-kd.github.io/refolio/)
+[日本語](README.ja.md) · Guide: [yoshida-kd.github.io/refolio](https://yoshida-kd.github.io/refolio/)
 
 Refolio takes a PDF of a scanned or photocopied book — open as spreads, or page by page — and makes one that is
 easier to read: spreads split at the gutter, pages straightened and trimmed, page curl near the spine flattened,
@@ -22,7 +22,7 @@ super-resolved page is used only if every glyph keeps its shape (`glyph_guard`).
 ## Install
 
 ```bash
-pip install --pre refolio      # or: uv tool install --prerelease allow refolio (a beta)
+pip install refolio            # or: uv tool install refolio
 refolio setup --sr             # super-resolution (Real-ESRGAN, 47 MB), used for scans below 300 dpi
 refolio setup --ocr            # optional: the text layer (NDLOCR-Lite, about 0.5 GB)
 refolio doctor                 # what is installed
@@ -35,7 +35,7 @@ environment. Add `--gpu` to read on an NVIDIA GPU (onnxruntime-gpu with the CUDA
 ## Use
 
 ```bash
-refolio make book.pdf book.refolio.pdf                 # the whole book
+refolio make book.pdf book_refolio.pdf                 # the whole book
 refolio make book.pdf out.pdf --size b5                # another paper size (auto by default)
 refolio make book.pdf out.pdf --binding right          # right-bound books (vertical text): right page first
 refolio make book.pdf out.pdf --layout off             # keep every scan as one page; only the brightness changes
@@ -50,7 +50,7 @@ Every command takes `--json` and then prints JSON Lines on stdout: `progress` li
 `refolio docs` prints a reference written for AI agents (Claude Code and others), so an agent can run Refolio for
 you.
 
-## Beta
+## Not yet supported
 
 - Vertical text: give `--binding right`; it is not detected yet.
 - Overhead scanners (ScanSnap SV600 and the like) are not tested yet.

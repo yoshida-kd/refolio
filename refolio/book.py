@@ -6,6 +6,7 @@ it is (no split, same resolution and page size). Either way the brightness: grai
 means on the shadow-normalized page) and illum.view (no binding shadow, white paper, black ink). Page curl near the spine is flattened (dewarp) where it is visible. Pages
 are written as JPEG (grey, or colour when the page has colour) straight into a small PDF writer.
 """
+import json
 import multiprocessing
 import os
 import time
@@ -346,10 +347,10 @@ def _image_side(path):
 
 def _clean_page(crop, part):
     """The brightness and cleanup of _page_one on a trimmed page; also the ink (< 128 after view) it wiped."""
-    from .layout import clear_edges, clear_ground, clear_outer
+    from .layout import clear_edges, clear_ground, clear_outer, clear_spine
     colour = has_colour(crop)
     v = view_color(crop) if colour else view(clean(cv2.cvtColor(crop, cv2.COLOR_BGR2GRAY), paper=True))
-    c = clear_edges(clear_outer(clear_ground(v), part), part)
+    c = clear_edges(clear_spine(clear_outer(clear_ground(v), part), part), part)
     gray = lambda a: a if a.ndim == 2 else cv2.cvtColor(a, cv2.COLOR_BGR2GRAY)   # noqa: E731
     return c, int(((gray(v) < 128) & (gray(c) >= 128)).sum()), colour
 
@@ -357,16 +358,21 @@ def _clean_page(crop, part):
 def _layout_analyse(job):
     """Pass 1 of layout_images: analyse, cut and clean one page image; the cleaned page goes to `tmp` (PNG) and its
     marks' box into the part (ink), so the plan keeps every mark on the paper."""
-    path, side, deskew, tmp, plain = job
+    path, side, deskew, tmp, plain, dewarp = job
     cv2.setNumThreads(1)
-    from .layout import analyse, cut, ink_box
+    from .layout import analyse, cut, dewarp_grid, ink_box
     im = cv2.imread(path, cv2.IMREAD_COLOR)
     if im is None:
         raise OSError(t("cannot read the image {path}", path=path))
+    gray = cv2.cvtColor(im, cv2.COLOR_BGR2GRAY)
     # pages cut out by hand lie askew more than a scan's halves: their scanner ground starts further in
-    a = analyse(cv2.cvtColor(im, cv2.COLOR_BGR2GRAY), side=side, dewarp="off", deskew=deskew, margin=LAYOUT_MARGIN)
+    # the dewarp only widens the glyphs at the spine: moving lines up and down made straight lines wavy (2019 92_L)
+    a = analyse(gray, side=side, dewarp=dewarp if side in ("L", "R") else "off", deskew=deskew, margin=LAYOUT_MARGIN,
+                bend=False)
     part = a["parts"][0]
-    crop = cut(im, part)
+    crop = cut(im, part, base=gray)
+    if part.get("dewarp"):
+        np.save(tmp[:-4] + "_grid.npy", dewarp_grid(gray, part))
     if plain:
         cv2.imwrite(tmp[:-4] + "_plain.png", crop)
     c, wiped, colour = _clean_page(crop, part)
@@ -402,7 +408,7 @@ def _layout_page(job):
 
 
 def layout_images(paths, out_dir, size="auto", dpi=400, src_dpi=None, deskew=True, binding="left", quality=90,
-                  workers=None, progress=None, plain_dir=None):
+                  workers=None, progress=None, plain_dir=None, dewarp="off", grid_dir=None):
     """Page images already cut out of spreads (names ending in _L / _R: left / right page; others single pages) ->
     the same pages on one paper size for the book, as JPEGs of the same names in out_dir. No split and no dewarp, so
     each page's map is affine: returns (rows, info), a row per image with name, src_w, src_h, out_w, out_h and a..f
@@ -410,8 +416,13 @@ def layout_images(paths, out_dir, size="auto", dpi=400, src_dpi=None, deskew=Tru
     the paper size (lost, in source pixels; lost_text: of it, inside the text block or the box of the page's
     marks, which plan keeps on the paper: 0 unless something went wrong). src_dpi: the scans' resolution when the
     files do not say. plain_dir: also the pages as scanned (only cut, straightened and placed: no cleanup), pixel
-    for pixel on the same place, so one map row serves both (a そのまま view beside the cleaned one)."""
-    from .layout import page_map, plan
+    for pixel on the same place, so one map row serves both (a そのまま view beside the cleaned one).
+    dewarp auto|on: the glyphs squeezed by the page curl at the spine of _L / _R pages are widened back where the curl
+    is visible (as in make, but lines are never moved up or down: the line field's fit errors made straight lines
+    wavy, METI 2019 92_L 企画係長). Such a page's map is not affine: its row names a grid file (grid: JSON in grid_dir, default out_dir/grid) with the output
+    point of every GRID_STEP-th source pixel (x: [row][column], y likewise; a point in between, bilinearly), and its
+    a..f are the closest affine, for a reader that does not use the grid."""
+    from .layout import GRID_STEP, fit_affine, page_map, place_grid, plan
     workers = workers or max(1, (os.cpu_count() or 2) // 2)
     dpis = []
     for p in paths:
@@ -427,8 +438,8 @@ def layout_images(paths, out_dir, size="auto", dpi=400, src_dpi=None, deskew=Tru
     with tempfile.TemporaryDirectory() as tmp, pool() as ex:
         pngs = [os.path.join(tmp, f"{i:05d}.png") for i in range(len(paths))]
         analyses, wiped, colour = [], [], []
-        for i, (a, wp, col) in enumerate(ex.map(_layout_analyse, [(p, _image_side(p), deskew, pngs[i], bool(plain_dir))
-                                                                  for i, p in enumerate(paths)])):
+        jobs = [(p, _image_side(p), deskew, pngs[i], bool(plain_dir), dewarp) for i, p in enumerate(paths)]
+        for i, (a, wp, col) in enumerate(ex.map(_layout_analyse, jobs)):
             analyses.append(a); wiped.append(wp); colour.append(col)
             if progress:
                 progress(i + 1, len(paths), "analyse")
@@ -441,11 +452,26 @@ def layout_images(paths, out_dir, size="auto", dpi=400, src_dpi=None, deskew=Tru
         for i, ((lost, lost_text), p) in enumerate(zip(ex.map(_layout_page, jobs), pages)):
             j = p["scan"]
             a = analyses[j]
-            m = page_map(a["parts"][0], p, a["w"], a["h"])
+            part = a["parts"][0]
+            grid = ""
+            if part.get("dewarp"):
+                g = place_grid(np.load(pngs[j][:-4] + "_grid.npy"), part, p)
+                m = fit_affine(g)
+                gdir = grid_dir or os.path.join(out_dir, "grid")
+                os.makedirs(gdir, exist_ok=True)
+                gname = os.path.splitext(os.path.basename(paths[j]))[0] + ".json"
+                grid = os.path.basename(gdir) + "/" + gname                  # relative to the map's folder
+                with open(os.path.join(gdir, gname), "w") as fh:
+                    json.dump(dict(name=os.path.basename(paths[j]), src_w=a["w"], src_h=a["h"], step=GRID_STEP,
+                                   nx=g.shape[1], ny=g.shape[0], x=np.round(g[..., 0], 2).tolist(),
+                                   y=np.round(g[..., 1], 2).tolist()), fh, separators=(",", ":"))
+            else:
+                m = page_map(part, p, a["w"], a["h"])
             rows.append(dict(name=os.path.basename(paths[j]), src_w=a["w"], src_h=a["h"], out_w=p["canvas"][0],
                              out_h=p["canvas"][1], **{k: round(v, 6) for k, v in zip("abcdef", m)},
-                             angle=a["parts"][0]["angle"], wiped=wiped[j], lost=lost, lost_text=lost_text,
-                             colour=int(colour[j])))
+                             angle=part["angle"], shear=part.get("shear", 0.0), wiped=wiped[j],
+                             lost=lost, lost_text=lost_text, colour=int(colour[j]),
+                             dewarp=part["dewarp"]["dy"] if part.get("dewarp") else "", grid=grid))
             if progress:
                 progress(i + 1, len(pages), "pages")
     return rows, info

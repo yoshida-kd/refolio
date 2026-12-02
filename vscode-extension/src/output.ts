@@ -5,7 +5,7 @@
 //   folder  ''           → beside the scan
 //           'out'        → a folder of that name beside the scan (made when needed); 'a/b' works too
 //           '/abs/path'  → that folder; for a folder of scans, the subfolders are kept under it
-//   name    '{name}.refolio'  → {name} is the scan's name without .pdf; '.pdf' is added
+//   name    '{name}_refolio'  → {name} is the scan's name without .pdf; '.pdf' is added
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
@@ -15,10 +15,12 @@ export interface OutputRule {
     name: string;
 }
 
-export const DEFAULT_NAME = '{name}.refolio';
+export const DEFAULT_NAME = '{name}_refolio';
+/** The default up to 0.1.3: a second dot in the name confused other programs. Its results are still results. */
+export const OLD_DEFAULT_NAME = '{name}.refolio';
 
 /** The name pattern as it will be used: trimmed, without a trailing .pdf; a pattern without {name} gets it in front
- * (so '.refolio' means '{name}.refolio'). */
+ * (so '_refolio' means '{name}_refolio'). */
 export function namePattern(name: string): string {
     let n = (name || '').trim().replace(/\.pdf$/i, '');
     if (!n) {
@@ -64,15 +66,19 @@ export function outputFor(src: string, rule: OutputRule, root?: string): string 
     return path.join(outputDir(src, rule, root), `${name}.pdf`);
 }
 
-/** Is `file` itself a result by its name (e.g. book.refolio.pdf for '{name}.refolio')? Only for patterns with text
- * around {name}; '{name}' alone says nothing. */
+/** Is `file` itself a result by its name (e.g. book_refolio.pdf for '{name}_refolio')? Only for patterns with text
+ * around {name}; '{name}' alone says nothing. With the default name, a result of the old default (book.refolio.pdf)
+ * is one too, so it is not made again. */
 export function looksLikeResult(file: string, rule: OutputRule): boolean {
     const n = namePattern(rule.name);
     if (n === '{name}') {
         return false;
     }
-    const esc = n.split('{name}').map((s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
-    return new RegExp(`^${esc.join('.+')}$`, 'i').test(path.parse(file).name);
+    const like = (pattern: string): boolean => {
+        const esc = pattern.split('{name}').map((s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+        return new RegExp(`^${esc.join('.+')}$`, 'i').test(path.parse(file).name);
+    };
+    return like(n) || (n === DEFAULT_NAME && like(OLD_DEFAULT_NAME));
 }
 
 export interface Batch {

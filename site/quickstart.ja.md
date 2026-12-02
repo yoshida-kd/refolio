@@ -5,7 +5,7 @@
 ## 1. 拡張機能を入れる
 
 VS Code に [Refolio の拡張機能](https://marketplace.visualstudio.com/items?itemName=yoshida-kd.refolio)を入れます。
-β版なので、Marketplace では「プレリリース版」として出ています。今のところ Linux（x64）向けです。
+今のところ Linux（x64）向けです。
 
 ## 2. セットアップする
 
@@ -17,7 +17,7 @@ VS Code に [Refolio の拡張機能](https://marketplace.visualstudio.com/items
 エクスプローラーでスキャンした PDF を右クリックし、**Refolio: 綺麗な PDF にする** を選びます。
 コマンドパレットからも選べます。
 
-結果は元の PDF の隣に、名前に `.refolio` を付けて保存されます（`book.pdf` → `book.refolio.pdf`）。
+結果は元の PDF の隣に、名前に `_refolio` を付けて保存されます（`book.pdf` → `book_refolio.pdf`）。
 元の PDF は変わりません。600dpi・76頁の本で、約2分かかります。
 
 ## 4. 確かめる
@@ -33,4 +33,4 @@ Refolio には、アシスタントが読む[リファレンス](../reference/)�
 ## 次に読むもの
 
 - [スキャンの取り方](../scanning/): 取り方を少し変えるだけで、結果がかなり良くなります。
-- [手引き](../guide/): Refolio がすること、設定、β版でまだできないこと。
+- [手引き](../guide/): Refolio がすること、設定、まだできないこと。

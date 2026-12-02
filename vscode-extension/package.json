@@ -2,8 +2,8 @@
   "name": "refolio",
   "displayName": "Refolio",
   "description": "%extension.description%",
-  "version": "0.1.3",
-  "refolioCli": "0.1.3b1",
+  "version": "0.1.4",
+  "refolioCli": "0.1.4",
   "publisher": "yoshida-kd",
   "license": "MIT",
   "repository": {
@@ -200,7 +200,7 @@
         },
         "refolio.outputName": {
           "type": "string",
-          "default": "{name}.refolio",
+          "default": "{name}_refolio",
           "markdownDescription": "%config.outputName%"
         },
         "refolio.textLayer": {

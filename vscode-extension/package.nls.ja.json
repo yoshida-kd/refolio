@@ -21,5 +21,5 @@
   "command.toggleTextLayer.title": "文字の層のオン・オフを切り替える",
   "command.setQuality.title": "画質を決める",
   "config.outputFolder": "綺麗な PDF を置く場所。空なら元の PDF と同じフォルダ。`out` のような名前なら、元の PDF の隣のそのフォルダ（なければ作ります）。絶対パスならそのフォルダで、フォルダをまとめて変換するときはサブフォルダの形もそのまま写します。Refolio のサイドバーから変えるのが簡単です。",
-  "config.outputName": "綺麗な PDF の名前。`{name}` が元の PDF の名前に置き換わり、`.pdf` が付きます。`{name}.refolio` なら `book.pdf` → `book.refolio.pdf`。Refolio のサイドバーから変えるのが簡単です。"
+  "config.outputName": "綺麗な PDF の名前。`{name}` が元の PDF の名前に置き換わり、`.pdf` が付きます。`{name}_refolio` なら `book.pdf` → `book_refolio.pdf`。Refolio のサイドバーから変えるのが簡単です。"
 }

@@ -141,6 +141,9 @@ def _parser():
     a.add_argument("--quality", type=int, default=90)
     a.add_argument("--workers", type=int)
     a.add_argument("--plain", help="folder for the same pages as scanned (no cleanup), on the same place")
+    a.add_argument("--dewarp", choices=["auto", "on", "off"], default="off",
+                   help="widen the glyphs squeezed by the page curl at the spine (auto: where visible); such pages get "
+                        "a grid map (grid/<name>.json beside the map)")
     return ap
 
 
@@ -330,10 +333,11 @@ def _run(args, out):
                                 if n.lower().endswith((".jpg", ".jpeg", ".png", ".tif", ".tiff")))
             else:
                 paths.append(f)
+        path = args.map or os.path.join(args.out, "map.csv")
         rows, info = layout_images(paths, args.out, args.size, args.dpi, args.src_dpi, args.deskew == "on",
                                    args.binding, args.quality, args.workers,
-                                   lambda d, n, st: out.progress(d, n, stage=st), args.plain)
-        path = args.map or os.path.join(args.out, "map.csv")
+                                   lambda d, n, st: out.progress(d, n, stage=st), args.plain, args.dewarp,
+                                   os.path.join(os.path.dirname(os.path.abspath(path)), "grid"))
         _write(rows, path)
         out.result(dict(out=args.out, map=path, pages=len(rows), **info))
 
