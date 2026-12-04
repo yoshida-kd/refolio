@@ -16,7 +16,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 def run(*args):
     env = dict(os.environ, REFOLIO_LANG="en", PYTHONPATH=ROOT)
-    r = subprocess.run([sys.executable, "-m", "refolio.cli", *args], capture_output=True, text=True, env=env)
+    r = subprocess.run([sys.executable, "-m", "refolio.cli", *args], capture_output=True, text=True, encoding="utf-8",
+                       env=env)                         # the CLI writes UTF-8 (on Windows too)
     lines = [json.loads(x) for x in r.stdout.splitlines()]
     assert lines, r.stderr
     assert all(x["event"] == "progress" for x in lines[:-1]), lines

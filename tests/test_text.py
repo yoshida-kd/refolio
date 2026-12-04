@@ -31,19 +31,24 @@ def _pdf(path, with_text=(True, False, False)):
 @pytest.fixture
 def fake_ndlocr(tmp_path, monkeypatch):
     """An executable that answers like ndlocr-lite --json-only: one JSON per image, the text "OCR <stem>"."""
-    exe = tmp_path / "ndlocr-lite"
-    exe.write_text(f"""#!{sys.executable}
-import json, os, sys
+    script = tmp_path / "fake_ndlocr.py"
+    script.write_text("""import json, os, sys
 a = sys.argv
 src, out = a[a.index("--sourcedir") + 1], a[a.index("--output") + 1]
 os.makedirs(out, exist_ok=True)
 for f in sorted(os.listdir(src)):
     stem = os.path.splitext(f)[0]
-    d = {{"contents": [[{{"boundingBox": [[0, 0], [10, 0], [10, 10], [0, 10]], "text": "OCR " + stem,
-                         "isVertical": "false", "confidence": 0.9}}]]}}
+    d = {"contents": [[{"boundingBox": [[0, 0], [10, 0], [10, 10], [0, 10]], "text": "OCR " + stem,
+                        "isVertical": "false", "confidence": 0.9}]]}
     json.dump(d, open(os.path.join(out, stem + ".json"), "w"))
 """, encoding="utf-8")
-    exe.chmod(exe.stat().st_mode | stat.S_IEXEC)
+    if os.name == "nt":                                      # no shebang on Windows: a .cmd that runs the script
+        exe = tmp_path / "ndlocr-lite.cmd"
+        exe.write_text(f'@"{sys.executable}" "{script}" %*\r\n', encoding="utf-8")
+    else:
+        exe = tmp_path / "ndlocr-lite"
+        exe.write_text(f"#!{sys.executable}\n" + script.read_text(encoding="utf-8"), encoding="utf-8")
+        exe.chmod(exe.stat().st_mode | stat.S_IEXEC)
     monkeypatch.setenv("REFOLIO_NDLOCR", str(exe))
     return exe
 
