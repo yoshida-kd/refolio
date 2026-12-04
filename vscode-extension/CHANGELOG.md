@@ -1,6 +1,11 @@
 # Changelog
 
-## 0.1.5 — refolio 0.1.5
+## 0.1.6 — refolio 0.1.6
+
+The same as 0.1.5, which reached PyPI only: the extension could not be packaged for Windows, so none was published.
+Everything listed under 0.1.5 comes to the extension with this version.
+
+## 0.1.5 (PyPI only) — refolio 0.1.5
 
 - New command `refolio text`: the text of a PDF as Markdown, one `=== page N ===` section per page. Per page it
   takes the PDF's own text layer, else NDLOCR-Lite (`refolio setup --ocr`), else a vision model on this machine

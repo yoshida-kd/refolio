@@ -45,7 +45,13 @@ const tmp = mkdtempSync(join(tmpdir(), 'refolio-uv-'));
 try {
   const file = join(tmp, name);
   writeFileSync(file, archive);
-  execFileSync('tar', ['-xf', file, '-C', tmp]);            // bsdtar on Windows and macOS reads .zip too
+  // the release packs every target on ubuntu, whose GNU tar does not read .zip (0.1.5's win32-x64 failed there):
+  // unzip on Linux; bsdtar on Windows and macOS reads .zip too
+  if (win && process.platform === 'linux') {
+    execFileSync('unzip', ['-q', '-o', file, '-d', tmp]);
+  } else {
+    execFileSync('tar', ['-xf', file, '-C', tmp]);
+  }
   const exe = win ? 'uv.exe' : 'uv';
   const found = [join(tmp, exe), join(tmp, `uv-${triple}`, exe)].find((p) => existsSync(p));
   if (!found) {
