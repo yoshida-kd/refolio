@@ -69,6 +69,7 @@
   "super-resolution ready": "超解像あり",
   "Super-resolution: {0} pages used, {1} kept as scanned by the glyph guard.": "超解像: {0} 頁で使い、{1} 頁は字形の番人がスキャンのままにしました。",
   "Text layer": "文字の層",
+  "Smaller PDF": "小さい PDF",
   "text layer ready": "文字の層あり",
   "The file name pattern cannot be used: change it in the sidebar.": "このファイル名の付け方は使えません。サイドバーで変えてください。",
   "The name of a clean PDF. {name} is the name of the scan.": "綺麗な PDF の名前。{name} が元の PDF の名前に置き換わります。",

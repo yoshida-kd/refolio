@@ -66,7 +66,8 @@ def test_doctor_shape():
     code, lines = run("doctor", "--json")
     r = lines[-1]
     assert code == 0
-    assert {"version", "python", "platform", "home", "packages", "ocr", "sr"} == set(r) - {"event"}
+    assert {"version", "python", "platform", "home", "packages", "ocr", "sr", "config"} == set(r) - {"event"}
+    assert set(r["config"]) == {"path", "exists", "sources"} and r["config"]["exists"] is False
     assert set(r["packages"]) == {"opencv", "numpy", "pypdfium2"} and "engine" in r["sr"]
     assert set(r["ocr"]) == {"engine", "gpu_runtime"}
     assert "ok" not in r["sr"]                               # the GPU is touched only with --gpu

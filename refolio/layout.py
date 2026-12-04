@@ -26,6 +26,9 @@ SIZES = {"a6": (105, 148), "b6": (128, 182), "a5": (148, 210), "b5": (182, 257),
 AUTO = ("a6", "b6", "a5", "b5", "a4", "b4", "a3")
 SPREAD_ASPECT = 1.15      # wider than this (width / height) is taken as two pages side by side
 ALIGN_LIMIT = .04         # a page whose text block is off the book's by more than this share of the paper is centred
+SPARSE = 60               # a text block found on fewer marks of glyph size does not place its page: the paper is
+                          # centred (METI 2010 258_L, one name and a rule: 24 marks; the next fewest of 2009/2010/2019,
+                          # 105)
 SKEW_MIN = .05            # degrees; smaller skew is left alone
 # dewarp a half of a spread when the curl is visible: lines move by 0.3 glyph heights or more, or glyphs near the
 # spine are squeezed by 10% or more (test books, 2026-11-28: median 0.82 glyph heights in 2009, 0.44 in 2013, 0.26
@@ -81,8 +84,8 @@ def analyse(gray, split="auto", prior="spread", dewarp="auto", side=None, deskew
     A dewarped part carries dewarp=dict(dy, stretch, size) and its box and text are on the dewarped half.
     side "L"/"R"/"S": the image is one page already cut out of a spread (layout_images); never split.
     deskew False: the angle stays 0 (pages already straightened). margin: illum.page_box's.
-    bend False: the dewarp only widens the glyphs at the spine, never moves lines up or down (layout_images: the line
-    field's fit errors moved straight lines and names, METI 2019 92_L 企画係長, 54_R 調整担当)."""
+    bend False: the dewarp only widens the glyphs at the spine, never moves lines up or down (layout_images in 0.1.4,
+    when the line field's fit made straight lines wavy, METI 2019 92_L 企画係長; fixed in dewarp._vertical_field)."""
     H, W = gray.shape
     if side:
         sp = None
@@ -124,8 +127,9 @@ def analyse(gray, split="auto", prior="spread", dewarp="auto", side=None, deskew
                             vertical=vertical)
                 img = out
         b = page_box(img, spine, margin=margin)
-        tb = text_box(img[b[1]:b[3], b[0]:b[2]], outer={"right": "left", "left": "right"}.get(spine))
-        parts.append(dict(side=side, x0=int(x0), x1=int(x1), angle=round(a, 3), shear=round(sh, 5), box=[int(v) for v in b], text=tb,
+        tb, tn = text_box(img[b[1]:b[3], b[0]:b[2]], outer={"right": "left", "left": "right"}.get(spine), pieces=True)
+        parts.append(dict(side=side, x0=int(x0), x1=int(x1), angle=round(a, 3), shear=round(sh, 5),
+                          box=[int(v) for v in b], text=tb, text_n=tn,
                           dewarp=warp, paper=[int(b0[2] - b0[0]), int(b0[3] - b0[1])]))
     return dict(w=W, h=H, spread=bool(sp), split=sp.to_dict() if sp else None, parts=parts)
 
@@ -165,9 +169,10 @@ def plan(analyses, dpis, size="auto", dpi_cap=400, binding="left"):
     cw, ch = round(sw / MM * out_dpi), round(sh / MM * out_dpi)
     # the book's text block per side, in mm on the page, from the top-left of the paper
     med = {}
+    placed = lambda p: bool(p["text"]) and p.get("text_n", SPARSE) >= SPARSE       # noqa: E731
     for side in {p["side"] for _, _, p in parts}:
         t = [((p["text"][0] + p["text"][2]) / 2 / dpis[i] * MM, p["text"][1] / dpis[i] * MM)
-             for i, _, p in parts if p["side"] == side and p["text"]]
+             for i, _, p in parts if p["side"] == side and placed(p)]
         pp = [paper[j] for j, (i, _, p) in enumerate(parts) if p["side"] == side]
         med[side] = (np.median(t, axis=0) if t else None, np.median(pp, axis=0))
     # halves of spreads, across: the paper's outer edge is not the book's (a copy's white surround stays inside the
@@ -183,7 +188,7 @@ def plan(analyses, dpis, size="auto", dpi_cap=400, binding="left"):
         return p["text"][e] / dpis[i_of[j]] * MM - spine
     across = {}
     for side in ("L", "R"):
-        js = [j for j, (_, _, p) in enumerate(parts) if p["side"] == side and p["text"]]
+        js = [j for j, (_, _, p) in enumerate(parts) if p["side"] == side and placed(p)]
         if js:
             width = np.median([(parts[j][2]["text"][2] - parts[j][2]["text"][0]) / dpis[i_of[j]] * MM for j in js])
             across[side] = (np.median([start(parts[j][2], j) for j in js]), width)
@@ -193,7 +198,7 @@ def plan(analyses, dpis, size="auto", dpi_cap=400, binding="left"):
         pw, ph = paper[j]
         x, y = (sw - pw * f) / 2, (sh - ph * f) / 2          # centred
         tmed, pmed = med[p["side"]]
-        if p["text"] is not None and tmed is not None:
+        if placed(p) and tmed is not None:
             bx, by = (sw - pmed[0] * f) / 2, (sh - pmed[1] * f) / 2   # where the book's median page sits
             tx = bx + (tmed[0] - (p["text"][0] + p["text"][2]) / 2 / mm) * f
             ty = by + (tmed[1] - p["text"][1] / mm) * f
@@ -387,9 +392,11 @@ def tabs(mask, ch, rows=None):
     2026-12-01). mask: pixels not white (< TAB_GREY: a tab is grey grain with light patches around its glyphs, which
     are white, 255; at 160 the patches joined the glyphs and no hole was left). Pieces are
     grouped (dilated by a quarter glyph); a group is a tab when it is 1.5 glyphs wide or more (a stripe of the other
-    pages' edges was under one), 2 to 12 glyphs high, not white over .6 of its box or more (the tabs of 2009: .72 to
-    .78; a line of print at most .52) and holds two or more white holes of glyph size (.6 to 3 body glyphs: a tab's
-    glyphs are larger). On all 306 pages of 2009 it found the 7 tabs and one small inverse heading, nothing else.
+    pages' edges was under one), 2 to 12 glyphs high, not white over .4 of its box or more (the tabs of 2009: .72 to
+    .78; of 2008 / 2011 / 2014 / 2015 / 2017 / 2022 .45 to .60, lighter: at .6 they were wiped, METI 4cdc5ea
+    2026-12-02) and holds two or more white holes of glyph size (.6 to 3 body glyphs: a tab's glyphs are larger; a
+    line of print, dilated, closes its gaps and has none). On all 306 pages of 2009 it found the 7 tabs and one small
+    inverse heading, nothing else.
     rows: (top, bottom) of the text block in mask pixels; a tab stands beside the print, so a group whose middle is
     above or below it is not one (in make, the grainy shadow in the top corner of 2009 索引, 2 pages, passed every
     other test and was kept; it lay wholly above the running head). Returns [(x0, y0, x1, y1)] in mask pixels."""
@@ -403,11 +410,17 @@ def tabs(mask, ch, rows=None):
         if rows is not None and not rows[0] <= y + bh / 2 <= rows[1]:
             continue
         sub = mask[y:y + bh, x:x + bw]
-        if sub.mean() < .6:
+        if sub.mean() < .4:
             continue
         closed = sub.astype(bool).copy()
-        closed[[0, -1], :] = True
-        closed[:, [0, -1]] = True            # the tab's edge is broken by its grain
+        # the tab's edge is broken by its grain, and a glyph cut by the paper's edge runs into the light rim inside
+        # the group's box: closed over two pixels, it is a hole of its own (METI 2010 0_R 本: joined to the rim, it
+        # was not counted; the tab passed on a speck of grain and was wiped once the shadow's tone was darkened)
+        r = 2
+        closed[:r, :] = True
+        closed[-r:, :] = True
+        closed[:, :r] = True
+        closed[:, -r:] = True
         m, _, hs, _ = cv2.connectedComponentsWithStats((~closed).astype(np.uint8), connectivity=4)
         holes = sum(1 for hx, hy, hw, hh, _ in hs[1:] if hx > 0 and hy > 0 and hx + hw < bw and hy + hh < bh
                     and .6 * ch <= max(hw, hh) <= 3 * ch)
@@ -435,9 +448,9 @@ def clear_outer(view_img, part, s=1.0, dark=160, pad=.02):
     p = round(pad * w)
     left = part["side"] == "L"                                   # the outer side: left on a left page
     limit = t[0] - p if left else w - (t[2] + p)                 # width of the band from the outer edge
-    if limit <= 0:
-        return view_img
     q = 4 if w > 2000 else 1
+    if limit < 2 * q:            # nothing to wipe (an empty band crashed OpenCV: 2009 特許庁 p. 35 in make, text 76 px
+        return view_img          # from the edge, pad 75)
     small = cv2.resize(g, (w // q, h // q), interpolation=cv2.INTER_AREA)
     m = small < dark
     ch = char_height(m) or max(8, h // q // 60)
@@ -453,8 +466,6 @@ def clear_outer(view_img, part, s=1.0, dark=160, pad=.02):
     wide = st[:, 2] >= .6 * ch
     cy = st[:, 1] + st[:, 3] / 2
     solid = st[:, 2] >= .3 * ch                                  # a digit; not a piece of a stripe
-    row = np.array([((np.abs(cy - cy[i]) < .5 * ch) & (np.abs(st[:, 0] - st[i, 0]) > .2 * ch)
-                     & (np.abs(st[:, 0] - st[i, 0]) < 2 * ch) & solid).any() for i in range(len(st))], bool)
     bw, bh = band.shape[1], band.shape[0]
     edge = (st[:, 1] <= 1) | (st[:, 1] + st[:, 3] >= bh - 1) | \
         ((st[:, 0] <= 1) if left else (st[:, 0] + st[:, 2] >= bw - 1))     # the dark corner of a curled page
@@ -470,7 +481,17 @@ def clear_outer(view_img, part, s=1.0, dark=160, pad=.02):
     grain = lgrey[cys, cxs] > .1
     inner = (st[:, 0] + st[:, 2]) * q >= t[0] - ch * q if left else (st[:, 0] + band_x0) * q <= t[2] + ch * q
     grain &= ~inner                                              # beside the text block a mark is print (2009 108_L 室)
-    mark = (wide | row) & ~grain
+    # a row: another solid mark beside it on the line, not a clump of grain (one made a piece of a stripe of the page
+    # edges into a "row" 36 px from the edge: METI 2015 index_4_L, nothing of the margin was wiped)
+    partner = solid & ~grain
+    row = np.array([((np.abs(cy - cy[i]) < .5 * ch) & (np.abs(st[:, 0] - st[i, 0]) > .2 * ch)
+                     & (np.abs(st[:, 0] - st[i, 0]) < 2 * ch) & partner).any() for i in range(len(st))], bool)
+    # above or below the text block a mark alone is not print: the scanner's black ground left in a corner, a few
+    # pixels short of the edge after deskew, stopped the wipe of the whole margin (METI 2011 index_20_L: a wedge 1.3
+    # glyphs wide, 6 px above the bottom; the grain of the margin stayed on 12 index pages). A page number there sits in
+    # a row ("— 12 —")
+    rows_t = (cy * q >= t[1] - ch * q) & (cy * q <= t[3] + ch * q)
+    mark = ((wide & rows_t) | row) & ~grain
     glyph = np.vstack([st[mark & ~edge], tab])
     if len(glyph):
         reach = glyph[:, 0].min() if left else bw - (glyph[:, 0] + glyph[:, 2]).max()
@@ -487,6 +508,14 @@ def clear_outer(view_img, part, s=1.0, dark=160, pad=.02):
     if not left:
         js[:, 0] -= band_x0 - max(0, band_x0 - more)             # in band coordinates
     js = js[(js[:, 3] <= 4 * ch) & (js[:, 1] > 1) & (js[:, 1] + js[:, 3] < bh - 1)]   # not a stripe, not the corner
+    # nor a clump of grain away from the text (light grey over .1 around it, as for the marks above): joined, the
+    # grain of a shadowed margin is a chain of clumps, and the wipe stepped back over them to the page's edge (METI
+    # 2015 index_4_L, 2011 index_26_L and others: nothing of the margin was wiped)
+    lg_all = cv2.blur(((small >= dark) & (small < TAB_GREY)).astype(np.float32), (k, k))
+    jx = np.clip(js[:, 0] + js[:, 2] // 2 + (0 if left else band_x0), 0, small.shape[1] - 1)
+    jy = np.clip(js[:, 1] + js[:, 3] // 2, 0, small.shape[0] - 1)
+    j_inner = (js[:, 0] + js[:, 2]) * q >= t[0] - ch * q if left else (js[:, 0] + band_x0) * q <= t[2] + ch * q
+    js = js[~((lg_all[jy, jx] > .1) & ~j_inner)]
     for _ in range(20):
         if limit <= 0:
             break
@@ -518,7 +547,8 @@ def clear_spine(view_img, part, s=1.0, dark=160, pad=.7, lean=.1):
     least half a glyph high and wide in a row with print, within 2.5 glyphs of it and .8 glyph up or down, followed
     out along the line (a glyph sunk in the shadow sits in grain and lower: 2009 110_L, 文 at the end of a name; the
     specks of grain are smaller); and any larger mark that ends within half a glyph of the text block's spine side (a
-    figure, a rule; the grey wedge where the page lifts reaches past it).
+    figure, a rule; the grey wedge where the page lifts reaches past it). Light print that view breaks into thin
+    pieces is looked at again with the pieces joined (running heads, glyphs sunk in the shadow: see below).
     Each row is wiped from `pad` glyphs beyond the last print within 1.5 glyphs above or below it, and never inside
     the text block's width in a row with print or beside the block (its height and a glyph more); a row with no
     print near, above or below the block, in its spine half (the wedge reaches into the text's width). Print and the pixels next to it are never changed. Returns the image (a copy if changed)."""
@@ -542,7 +572,42 @@ def clear_spine(view_img, part, s=1.0, dark=160, pad=.7, lean=.1):
     e = max(2, round(.2 * ch))                                   # at the edge (the wedge stopped 2 px short)
     edge = (x <= e) | (y <= e) | (x + bw >= sw - e) | (y + bh >= sh - e)
     sized = (bh >= .3 * ch) & (bh <= 3 * ch) & (bw >= .25 * ch) & (bw <= 4 * ch) & ~edge
+    # nor a piece of the streak along the spine edge: within half a glyph of it, under .4 glyph wide and three times
+    # as high (METI 2010 46_R: 12 x 58 px, 17 px short of the edge, kept as print, and the grey band beside the
+    # last lines stayed with it; 82_R, 136_R)
+    sized &= ~((x + bw >= sw - .5 * ch) & (bw <= .4 * ch) & (bh >= 3 * bw))
     big = ((bh > 3 * ch) | (bw > 4 * ch)) & ~edge & (x + bw <= text_end + .5 * ch)
+    # nor the wedge in the top (bottom) corner when it stops a few pixels short of the border: wholly above (below)
+    # the text block, starting within 2 glyphs of the top (bottom) and filling under .3 of its box; a rule or a figure
+    # fills more or reaches into the block's rows (METI 2010 122_L, 136_L: .13 / .21, 16 / 55 px from the top at
+    # half size, kept as print, and the grey wedge stayed)
+    tb0, tb1 = t[1] // q, t[3] // q
+    wedge = (((y + bh <= tb0) & (y <= 2 * ch)) | ((y >= tb1) & (y + bh >= sh - 2 * ch))) & \
+        (st[:, 4] < .3 * bw * bh)
+    big &= ~wedge
+    # the wedge as one grey patch: a component of the image under 230 that comes within two glyphs (or 3% of the
+    # height, for small print: 2009 0_L, glyphs 15 px, the patch 20 px short of the edge and 40 from the top; 232_L,
+    # 57 px from the top of 2482, where the glyph height read 35 or 27 as the smoothing changed) of the
+    # spine edge and of the top (bottom) of the paper, larger than a glyph's square. Its dark core wholly above
+    # (below) the text block is not print, of whatever size (METI 2010 18_L: a core of 1.4 glyphs at 1/3 fill, 12 px
+    # short of the edge, was taken for a glyph and the wedge stayed); the patch is wiped below if no print is in it
+    ln, llab, lst, _ = cv2.connectedComponentsWithStats((small < 230).astype(np.uint8), connectivity=8)
+    reach = max(2 * ch, .03 * sh)
+    ends = (lst[:, 1] <= reach) | (lst[:, 1] + lst[:, 3] >= sh - reach)
+    # or a smaller one against the spine edge, within .3 glyph of it and a fifth of a glyph's square (METI 2010 22_L /
+    # 28_L / 32_L: a dark triangle 9 px short of the edge, its patch .84 / .27 / .73 of a glyph's square, kept as a
+    # glyph; print does not come that close to the cut edge)
+    wl = ends & (((lst[:, 0] + lst[:, 2] >= sw - reach) & (lst[:, 4] > ch * ch)) |
+                 ((lst[:, 0] + lst[:, 2] >= sw - .3 * ch) & (lst[:, 4] > .2 * ch * ch)))
+    wl[0] = False
+    light_of = np.zeros(n, np.int64)                              # the grey patch each dark mark lies in
+    light_of[lab[m]] = llab[m]
+    # (or starting above (ending below) it, at under .3 of its box: a figure or a rule fills more; 2010 136_L, after
+    # the deep-shadow denoising: a core 6 glyphs high at .14, 1 glyph into the block's rows)
+    sparse = st[:, 4] < .3 * bw * bh
+    corner = wl[light_of[1:]] & ((y + bh <= tb0) | (y >= tb1) | (sparse & ((y < tb0) | (y + bh > tb1))))
+    sized &= ~corner
+    big &= ~corner
     k = int(2 * ch) | 1
     lgrey = cv2.blur(((small >= dark) & (small < TAB_GREY)).astype(np.float32), (k, k))
     on_white = lgrey[np.clip(y + bh // 2, 0, sh - 1), np.clip(x + bw // 2, 0, sw - 1)] <= lean
@@ -557,12 +622,107 @@ def clear_spine(view_img, part, s=1.0, dark=160, pad=.7, lean=.1):
         if not add:
             break
         printed[add] = True
-    if not printed.any():
-        return view_img
+    # a mark of glyph size in the text block's rows that the block's spine side runs through is print, also in the
+    # grey of the shadow: the rows are wiped from the block's edge on and would cut it in two (METI 2010 208_R: 審 of
+    # 審査官 alone at the end of its line, three in the column, left out of the box's 99th percentile). Above or below
+    # the block such marks are the wedge's specks
+    printed |= sized & (x < text_end) & (x + bw > text_end) & (y >= tb0) & (y + bh <= tb1)
+    keep = np.isin(lab, np.nonzero(printed)[0] + 1)
+    boxes = list(st[printed, :4])
+    # light print: view leaves a light glyph as thin pieces, none of glyph size, and its row was taken for the empty
+    # wedge (METI, 4cdc5ea 2026-12-02: the running heads 特許庁 of 2011 / 2014 / 2015 / 2017 / 2020, 室 sunk in the
+    # shadow of 2025 110_R). The pieces joined over a third of a glyph: a group of glyph size on white paper, or one
+    # of half a glyph in a row with print, is print too, and so are the two cases below. Only groups without any
+    # print found above are looked at, so a page where every glyph was whole is cleaned as before
+    kj = max(3, int(ch / 3)) | 1
+    jn, jlab, js, _ = cv2.connectedComponentsWithStats(cv2.dilate(m.astype(np.uint8), np.ones((kj, kj), np.uint8)),
+                                                       connectivity=8)
+    js = js[1:, :4].copy()
+    js[:, :2] += kj // 2                                          # the box of the marks, not of the dilation
+    js[:, 2:] = np.maximum(1, js[:, 2:] - 2 * (kj // 2))
+    gx, gy, gw, gh = js[:, 0], js[:, 1], js[:, 2], js[:, 3]
+    has = np.zeros(jn, bool)
+    has[np.unique(jlab[keep])] = True
+    core = np.zeros(jn, bool)                                     # nor the wedge's core, joined
+    core[np.unique(jlab[np.isin(lab, np.nonzero(corner)[0] + 1)])] = True
+    core[0] = False
+    gedge = (gx <= e) | (gy <= e) | (gx + gw >= sw - e) | (gy + gh >= sh - e) | core[1:] | \
+        ((gx + gw >= sw - .5 * ch) & (gw <= .4 * ch) & (gh >= 3 * gw))      # the streak at the spine edge, joined
+    gsized = (gh >= .3 * ch) & (gh <= 3 * ch) & (gw >= .25 * ch) & (gw <= 4 * ch) & ~gedge & ~has[1:]
+    gwhite = lgrey[np.clip(gy + gh // 2, 0, sh - 1), np.clip(gx + gw // 2, 0, sw - 1)] <= lean
+    gprint = gsized & gwhite
+    # followed along a row: half a glyph high and, for a narrow digit (2022 76_R: the 1 of "1." beside 第8条), .15
+    # wide, in light grey up to twice `lean` (joined, the specks of grain beside the last column reach glyph size)
+    glike = (gh >= .5 * ch) & (gh <= 3 * ch) & (gw >= .15 * ch) & (gw <= 4 * ch) & ~gedge & ~has[1:] & \
+        (lgrey[np.clip(gy + gh // 2, 0, sh - 1), np.clip(gx + gw // 2, 0, sw - 1)] <= 2 * lean)
+    gcy = gy + gh / 2
+    # a line of three or more glyphs side by side within the text's width (on the line within .3 glyph, gaps under
+    # 1.5 glyphs), in light grey up to .3: a running head on grey paper (1995 50_L 通商政策局: .12 to .23 around
+    # its glyphs; the specks of grain are not of glyph size and do not line up)
+    cand = np.nonzero(gsized & (gh >= .7 * ch) & (gw >= .5 * ch) & (gh <= 2 * ch) & (gw <= 2 * ch)
+                      & (gx + gw <= text_end)
+                      & (lgrey[np.clip(gy + gh // 2, 0, sh - 1), np.clip(gx + gw // 2, 0, sw - 1)] <= .3))[0]
+    cand = cand[np.argsort(gx[cand])]
+    for i in cand:
+        run = [i]
+        for j in cand:
+            if gx[j] > gx[run[-1]] and abs(gcy[j] - gcy[i]) < .3 * ch and \
+                    gx[j] - (gx[run[-1]] + gw[run[-1]]) < 1.5 * ch:
+                run.append(j)
+        if len(run) >= 3:
+            gprint[run] = True
+    for _ in range(50):
+        src = np.vstack([st[printed, :4], js[gprint]])
+        scy = src[:, 1] + src[:, 3] / 2
+        add = [i for i in np.nonzero(glike & ~gprint)[0]
+               if ((np.abs(scy - gcy[i]) < .8 * ch) & (gx[i] - (src[:, 0] + src[:, 2]) < 2.5 * ch)
+                   & (gx[i] + gw[i] > src[:, 0])).any()]
+        if not add:
+            break
+        gprint[add] = True
+    # a glyph sunk in the shadow far out along its line (a table: 室 ... 長, 7 glyphs apart, 2025 110_R): of glyph
+    # size and on the line of a glyph found above (within .3 glyph), in light grey up to twice `lean` (its own grey
+    # edges count: 室 .11 to .13)
+    if printed.any():
+        pcy = np.concatenate([cy[printed], gcy[gprint]])
+        sq = gsized & (gh >= .7 * ch) & (gw >= .7 * ch) & (gh <= 1.5 * ch) & (gw <= 1.5 * ch) & ~gprint & \
+            (lgrey[np.clip(gy + gh // 2, 0, sh - 1), np.clip(gx + gw // 2, 0, sw - 1)] <= 2 * lean)
+        for i in np.nonzero(sq)[0]:
+            if (np.abs(pcy - gcy[i]) < .3 * ch).any():
+                gprint[i] = True
+    if gprint.any():
+        keep |= np.isin(jlab, np.nonzero(gprint)[0] + 1) & m
+        boxes += list(js[gprint])
+    # the wedge's grey patches with no print in them (nor next to it) and no mark of glyph size left unexplained:
+    # wiped whole, also inside the text's width, where the rows below keep everything (METI 2009 160_L: the wedge
+    # and the grain down the edge to 雄, 9 glyphs high, 3 glyphs into the block's width)
+    # When a patch runs on down the edge to print, its part above (below) the text block is still wiped if that part
+    # holds neither (METI 2010 136_L: a smoother wedge after the deep-shadow denoising, joined to the edge grain
+    # beside the first lines, 12 glyphs high)
+    near_keep = cv2.dilate(keep.astype(np.uint8), np.ones((5, 5), np.uint8)).astype(bool)
+    kept = np.zeros(n, bool)
+    kept[np.unique(lab[keep])] = True
+    unexplained = sized & ~kept[1:]
+    outside = np.zeros(sh, bool)                                  # rows above / below the text block
+    outside[:tb0], outside[tb1:] = True, True
+    bad = np.zeros(ln, bool)
+    bad[np.unique(llab[near_keep])] = True
+    bad[light_of[1:][unexplained]] = True
+    bad_out = np.zeros(ln, bool)
+    bad_out[np.unique(llab[near_keep & outside[:, None]])] = True
+    bad_out[light_of[1:][unexplained & outside[np.clip(cy.astype(int), 0, sh - 1)]]] = True
+    wedge_px = (wl & ~bad)[llab] | ((wl & ~bad_out)[llab] & outside[:, None])
+    # with its light fringe (230 to white) within half a glyph: the wedge fades out over it and stayed as a grey
+    # triangle (METI 2010 28_L / 32_L)
+    if wedge_px.any():
+        kf = int(ch / 2) | 1
+        wedge_px |= cv2.dilate(wedge_px.astype(np.uint8), np.ones((kf, kf), np.uint8)).astype(bool) & (small < 255)
+    if not boxes:                    # no print found: only the wedge (2009 0_L, the inside of the cover)
+        return _wipe_spine(view_img, wedge_px & ~keep, keep, flip, q)
     right = np.full(sh, -1, np.int64)                             # per row: the right end of its print
-    for i in np.nonzero(printed)[0]:
-        y0, y1 = max(0, int(y[i] - 1.5 * ch)), min(sh, int(y[i] + bh[i] + 1.5 * ch))
-        right[y0:y1] = np.maximum(right[y0:y1], x[i] + bw[i])
+    for bx, by, bbw, bbh in boxes:
+        y0, y1 = max(0, int(by - 1.5 * ch)), min(sh, int(by + bbh + 1.5 * ch))
+        right[y0:y1] = np.maximum(right[y0:y1], bx + bbw)
     empty = right < 0
     start = right + int(round(pad * ch))
     # nothing inside the text block's width is wiped in a row with print, nor beside the block: a line sunk in the
@@ -570,14 +730,27 @@ def clear_spine(view_img, part, s=1.0, dark=160, pad=.7, lean=.1):
     # glyph of a running head at the spine (2009 186_R 特); a row with no print near, above or below the block: the
     # spine half (the wedge)
     inside = ~empty
-    inside[max(0, int(t[1] // q - ch)):min(sh, int(t[3] // q + ch))] = True
+    r0, r1 = max(0, int(t[1] // q - ch)), min(sh, int(t[3] // q + ch))
+    inside[r0:r1] = True
+    # a last line just past the block's end, sunk in the shadow, joins the lines above it into one group (2008 94_R:
+    # "of Trade and Industry", English small print .4 glyph high): the rows of such a group, within the text's width
+    # and at most 6 glyphs high and holding print found above (grain alone, the wedge, never), are the block's too
+    near_block = (gy < r1) & (gy + gh > r0) & ((gy < r0) | (gy + gh > r1)) & (gh <= 6 * ch) & \
+        (gx + gw <= text_end + .5 * ch) & ~gedge & has[1:]
+    for i in np.nonzero(near_block)[0]:
+        inside[max(0, gy[i]):min(sh, gy[i] + gh[i])] = True
     start[inside] = np.maximum(start[inside], text_end + int(round(.3 * ch)))
     start[~inside] = sw // 2
     start = np.minimum(sw, start)
-    keep = np.isin(lab, np.nonzero(printed)[0] + 1)
-    wipe = (np.arange(sw)[None, :] >= start[:, None]) & ~keep
+    wipe = ((np.arange(sw)[None, :] >= start[:, None]) | wedge_px) & ~keep
+    return _wipe_spine(view_img, wipe, keep, flip, q)
+
+
+def _wipe_spine(view_img, wipe, keep, flip, q):
+    """clear_spine's last step: white over `wipe` (small, flipped) at full size, never next to `keep`."""
     if not wipe.any():
         return view_img
+    h, w = view_img.shape[:2]
     if flip:
         wipe, keep = wipe[:, ::-1], keep[:, ::-1]
     full = cv2.resize(wipe.astype(np.uint8), (w, h), interpolation=cv2.INTER_NEAREST).astype(bool)

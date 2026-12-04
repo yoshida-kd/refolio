@@ -32,12 +32,39 @@ def page_image(pdf, page, dpi=300):
     return pdfio.page_image(pdf, page, dpi=dpi)
 
 
+PHOTO_FLAT = .005   # share of a page in flat mid-tone (photo-like) above which compact keeps the page as JPEG
+
+
+def _photo(g):
+    """A grey page with continuous-tone areas: the share of pixels in 40..215 whose 5x5 neighbourhood is all in
+    40..215, on the page shrunk to about 600 pixels wide (5 pixels: 1/120 of the width). Glyph edges are thin and a printed photo's halftone breaks up too; a smooth grey area does not. METI 1967..2009,
+    1066 pages: text pages at most .0025, the photo advertisement (1967 index_2_L) .014."""
+    f = max(1, g.shape[1] // 600)
+    s = cv2.resize(g, (g.shape[1] // f, g.shape[0] // f), interpolation=cv2.INTER_AREA) if f > 1 else g
+    mid = ((s > 40) & (s < 215)).astype(np.uint8)
+    return cv2.erode(mid, np.ones((5, 5), np.uint8)).mean() > PHOTO_FLAT
+
+
+def _encode(out, quality, compact=False):
+    """(w, h, kind, data) of a page for write_pdf. compact: a grey page without smooth grey areas (_photo) is written
+    in 4 tones (0, 85, 170, 255; 2 bits, zlib) instead of JPEG: METI 2009, 36 dense pages, 588 -> 181 KB a page, and
+    the glyphs look the same on screen (the cleanup already made the paper white and the ink black)."""
+    h, w = out.shape[:2]
+    if compact and out.ndim == 2 and not _photo(out):
+        q = ((out.astype(np.uint16) * 3 + 127) // 255).astype(np.uint8)
+        q = np.pad(q, ((0, 0), (0, -w % 4)))
+        packed = (q[:, 0::4] << 6) | (q[:, 1::4] << 4) | (q[:, 2::4] << 2) | q[:, 3::4]
+        return w, h, 4, zlib.compress(packed.tobytes(), 9)
+    return w, h, out.ndim, cv2.imencode(".jpg", out, [cv2.IMWRITE_JPEG_QUALITY, quality])[1].tobytes()
+
+
 def _one(job):
     """A page with colour (highlighter, figures) stays in colour (view_color); other pages become grey. A black-and-
     white page (1-bit scan) is kept as it is, as 1 bit. A page with an accepted super-resolution image (a PNG made by
     _super_resolve) is made from that image instead of the scan."""
     pdf, page, quality, bits = job[:4]
     sr_png = job[4] if len(job) > 4 else None
+    compact = job[5] if len(job) > 5 else False
     cv2.setNumThreads(1)
     im = cv2.imread(sr_png, cv2.IMREAD_COLOR) if sr_png else page_image(pdf, page)
     if bits:
@@ -47,7 +74,7 @@ def _one(job):
         out = view_color(im)
     else:
         out = view(clean(cv2.cvtColor(im, cv2.COLOR_BGR2GRAY)))
-    return out.shape[1], out.shape[0], out.ndim, cv2.imencode(".jpg", out, [cv2.IMWRITE_JPEG_QUALITY, quality])[1].tobytes()
+    return _encode(out, quality, compact)
 
 
 def _scan(pdf, page, rot, color, sr_png=None):
@@ -74,7 +101,8 @@ def _page_one(job):
     """One output page: cut out of its scan (layout.cut), brightness as in _one (colour kept, grey cleaned with the
     grain wiped off the paper, 1 bit kept as 1 bit), placed on the book's paper size (layout.put)."""
     from .layout import clear_edges, clear_ground, clear_outer, cut, put
-    pdf, page, rot, width, part, placed, quality, bits, sr_png = job
+    pdf, page, rot, width, part, placed, quality, bits, sr_png = job[:9]
+    compact = job[9] if len(job) > 9 else False
     cv2.setNumThreads(1)
     im = _scan(pdf, page, rot, True, sr_png)
     s = im.shape[1] / width
@@ -88,7 +116,7 @@ def _page_one(job):
     else:
         out = put(clear_edges(clear_outer(clear_ground(view(clean(cv2.cvtColor(crop, cv2.COLOR_BGR2GRAY), paper=True))),
                                           part, s), part, s), placed, s)
-    return out.shape[1], out.shape[0], out.ndim, cv2.imencode(".jpg", out, [cv2.IMWRITE_JPEG_QUALITY, quality])[1].tobytes()
+    return _encode(out, quality, compact)
 
 
 def bilevel_pages(pdf):
@@ -102,8 +130,9 @@ FONT_IDS = dict(fh=3, fv=4, cid=5, desc=6, file=7, tounicode=8, gidmap=9)
 
 def write_pdf(path, pages, text=False):
     """pages: iterable of (width_px, height_px, kind, data, (width_pt, height_pt, rotate)[, lines]); kind 1 = packed
-    1-bit rows (zlib), 2 = grey JPEG, 3 = colour JPEG. text=True: each page may carry OCR lines (textlayer.Layer),
-    drawn invisibly over the image; the fonts are written at the end, when every character is known."""
+    1-bit rows (zlib), 2 = grey JPEG, 3 = colour JPEG, 4 = packed 2-bit grey rows (zlib, _encode compact).
+    text=True: each page may carry OCR lines (textlayer.Layer), drawn invisibly over the image; the fonts are
+    written at the end, when every character is known."""
     offs, n = [], 0
     layer = None
     if text:
@@ -129,7 +158,7 @@ def write_pdf(path, pages, text=False):
             lines = page[5] if len(page) > 5 else None
             n += 1
             cs = "/DeviceRGB" if ch == 3 else "/DeviceGray"
-            bpc, flt = (1, "/FlateDecode") if ch == 1 else (8, "/DCTDecode")     # ch 1: packed 1-bit rows, zlib
+            bpc, flt = {1: (1, "/FlateDecode"), 4: (2, "/FlateDecode")}.get(ch, (8, "/DCTDecode"))  # packed rows, zlib
             obj(f"<< /Type /XObject /Subtype /Image /Width {w} /Height {h} /ColorSpace {cs} "
                 f"/BitsPerComponent {bpc} /Filter {flt} /Length {len(jpg)} >>\nstream\n".encode() + jpg + b"\nendstream")
             img = len(offs)
@@ -158,11 +187,20 @@ def write_pdf(path, pages, text=False):
     return n
 
 
+def unpack_tones(data, w, h):
+    """The grey image of a kind-4 page (_encode compact)."""
+    p = np.frombuffer(zlib.decompress(data), np.uint8).reshape(h, -1)
+    q = np.stack([(p >> k) & 3 for k in (6, 4, 2, 0)], axis=2).reshape(h, -1)[:, :w]
+    return (q * 85).astype(np.uint8)
+
+
 def _ocr_image(path, w, h, ch, data):
     """The page as the OCR sees it: exactly the pixels written into the PDF."""
     if ch == 1:
         bits = np.unpackbits(np.frombuffer(zlib.decompress(data), np.uint8).reshape(h, -1), axis=1)[:, :w]
         cv2.imwrite(path + ".png", (bits * 255).astype(np.uint8))
+    elif ch == 4:
+        cv2.imwrite(path + ".png", unpack_tones(data, w, h))
     else:
         with open(path + ".jpg", "wb") as fh:
             fh.write(data)
@@ -213,7 +251,7 @@ def _super_resolve(src, info, bits, out_dir, below, target, report):
 
 def process_pdf(src, dst, workers=None, quality=80, progress=None, ocr=False, ocr_device="auto",
                 sr=False, sr_below=300, sr_target=400, stats=None, layout=True, split="auto", size="auto",
-                dpi=400, binding="left", dewarp="auto"):
+                dpi=400, binding="left", dewarp="auto", compact=False):
     """src PDF -> dst PDF (written in place; the caller moves it). Returns the number of pages written. A
     black-and-white page is kept as 1 bit (80: 1970 本省 130MB -> 121MB (90: 158MB), still clean).
     layout=True: spreads are split into pages, each page straightened, trimmed and placed on one standard paper
@@ -223,6 +261,7 @@ def process_pdf(src, dst, workers=None, quality=80, progress=None, ocr=False, oc
     as it is (same size and resolution), only the brightness changes.
     progress(done, total, stage) is called as scans are looked at ("analyse"), super-resolved ("sr"), pages made
     ("pages") and read ("ocr").
+    compact=True: grey pages in 4 tones instead of JPEG (_encode; about a third of the size).
     ocr=True: the pages as written are read by NDLOCR-Lite and get an invisible text layer.
     sr=True: grey pages scanned below sr_below dpi are super-resolved to sr_target dpi where the glyph guard passes
     (_super_resolve). stats: a dict that receives {"sr": ...} and {"layout": ...}."""
@@ -242,7 +281,7 @@ def process_pdf(src, dst, workers=None, quality=80, progress=None, ocr=False, oc
             if stats is not None:
                 stats["sr"] = st
         if not layout:
-            jobs = [(src, i + 1, quality, i + 1 in bits, pngs.get(i + 1)) for i in range(len(info))]
+            jobs = [(src, i + 1, quality, i + 1 in bits, pngs.get(i + 1), compact) for i in range(len(info))]
             return _make(dst, _one, jobs, info, pool, report, ocr, ocr_device)
         from .layout import SPREAD_ASPECT, plan
         # what most scans of the book are, from the page sizes alone: a book scanned page by page (most scans
@@ -261,7 +300,8 @@ def process_pdf(src, dst, workers=None, quality=80, progress=None, ocr=False, oc
         if stats is not None:
             stats["layout"] = linfo
         jobs = [(src, p["scan"] + 1, info[p["scan"]][2], analyses[p["scan"]]["w"],
-                 analyses[p["scan"]]["parts"][p["part"]], p, quality, p["scan"] + 1 in bits, pngs.get(p["scan"] + 1))
+                 analyses[p["scan"]]["parts"][p["part"]], p, quality, p["scan"] + 1 in bits, pngs.get(p["scan"] + 1),
+                 compact)
                 for p in pages]
         out_info = [(p["page_pt"][0], p["page_pt"][1], 0) for p in pages]
         return _make(dst, _page_one, jobs, out_info, pool, report, ocr, ocr_device)
@@ -366,9 +406,7 @@ def _layout_analyse(job):
         raise OSError(t("cannot read the image {path}", path=path))
     gray = cv2.cvtColor(im, cv2.COLOR_BGR2GRAY)
     # pages cut out by hand lie askew more than a scan's halves: their scanner ground starts further in
-    # the dewarp only widens the glyphs at the spine: moving lines up and down made straight lines wavy (2019 92_L)
-    a = analyse(gray, side=side, dewarp=dewarp if side in ("L", "R") else "off", deskew=deskew, margin=LAYOUT_MARGIN,
-                bend=False)
+    a = analyse(gray, side=side, dewarp=dewarp if side in ("L", "R") else "off", deskew=deskew, margin=LAYOUT_MARGIN)
     part = a["parts"][0]
     crop = cut(im, part, base=gray)
     if part.get("dewarp"):
@@ -417,10 +455,10 @@ def layout_images(paths, out_dir, size="auto", dpi=400, src_dpi=None, deskew=Tru
     marks, which plan keeps on the paper: 0 unless something went wrong). src_dpi: the scans' resolution when the
     files do not say. plain_dir: also the pages as scanned (only cut, straightened and placed: no cleanup), pixel
     for pixel on the same place, so one map row serves both (a そのまま view beside the cleaned one).
-    dewarp auto|on: the glyphs squeezed by the page curl at the spine of _L / _R pages are widened back where the curl
-    is visible (as in make, but lines are never moved up or down: the line field's fit errors made straight lines
-    wavy, METI 2019 92_L 企画係長). Such a page's map is not affine: its row names a grid file (grid: JSON in grid_dir, default out_dir/grid) with the output
-    point of every GRID_STEP-th source pixel (x: [row][column], y likewise; a point in between, bilinearly), and its
+    dewarp auto|on: as in make, the page curl at the spine of _L / _R pages is flattened where it is visible: the
+    squeezed glyphs are widened back, and lines that bend by .3 glyph or more are straightened (dewarp._vertical_field;
+    0.1.4 left them bent: its fit made straight lines wavy, METI 2019 92_L 企画係長). Such a page's map is not affine:
+    its row names a grid file (grid: JSON in grid_dir, default out_dir/grid) with the output point of every GRID_STEP-th source pixel (x: [row][column], y likewise; a point in between, bilinearly), and its
     a..f are the closest affine, for a reader that does not use the grid."""
     from .layout import GRID_STEP, fit_affine, page_map, place_grid, plan
     workers = workers or max(1, (os.cpu_count() or 2) // 2)
@@ -461,7 +499,7 @@ def layout_images(paths, out_dir, size="auto", dpi=400, src_dpi=None, deskew=Tru
                 os.makedirs(gdir, exist_ok=True)
                 gname = os.path.splitext(os.path.basename(paths[j]))[0] + ".json"
                 grid = os.path.basename(gdir) + "/" + gname                  # relative to the map's folder
-                with open(os.path.join(gdir, gname), "w") as fh:
+                with open(os.path.join(gdir, gname), "w", encoding="utf-8") as fh:
                     json.dump(dict(name=os.path.basename(paths[j]), src_w=a["w"], src_h=a["h"], step=GRID_STEP,
                                    nx=g.shape[1], ny=g.shape[0], x=np.round(g[..., 0], 2).tolist(),
                                    y=np.round(g[..., 1], 2).tolist()), fh, separators=(",", ":"))

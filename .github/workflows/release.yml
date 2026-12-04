@@ -5,7 +5,9 @@ name: release
 # CLI がβ版（0.1.0b1 など）なら、拡張はプレリリースとして出る（Marketplace は major.minor.patch しか受けないので、
 # 拡張の版は 0.1.0、入れる CLI の版は package.json の refolioCli）。
 #
-# 拡張は OS ごと（同梱の uv が OS ごとに違う）。β版は linux-x64 だけ（macOS・Windows はまだ確かめていない）。
+# 拡張は OS ごと（同梱の uv が OS ごとに違う）: linux-x64・darwin-x64・darwin-arm64・win32-x64。出す前に、Linux・macOS・
+# Windows で試験と CLI の起動を通す（tests）。どれかが落ちたら何も出ない（dev では Actions を使わないので、ここが
+# macOS・Windows を確かめる唯一の場所。利用者 2026-12-02）。
 #
 # 開発用の refolio-dev でも同じファイルが動くが、repository の条件で何もしない。
 #
@@ -44,8 +46,26 @@ jobs:
           echo "ext=$ext" >> "$GITHUB_OUTPUT"
           echo "pre=$pre" >> "$GITHUB_OUTPUT"
 
-  pypi:
+  tests:
     needs: check
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -e ".[test]"
+      - run: python -m pytest -q
+      # the console script as a user gets it (on Windows refolio.exe), with JSON on a pipe (as the extension reads it)
+      - run: refolio --help
+      - run: refolio doctor --json
+
+  pypi:
+    needs: [check, tests]
     runs-on: ubuntu-latest
     environment: pypi
     permissions:
@@ -63,14 +83,14 @@ jobs:
           path: dist/*
 
   marketplace:
-    needs: check
+    needs: [check, tests]
     runs-on: ubuntu-latest
     permissions:
       contents: read
       id-token: write          # Marketplace の Trusted Publishing
     strategy:
       matrix:
-        target: [linux-x64]
+        target: [linux-x64, darwin-x64, darwin-arm64, win32-x64]
     defaults:
       run:
         working-directory: vscode-extension

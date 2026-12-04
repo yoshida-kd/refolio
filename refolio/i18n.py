@@ -4,7 +4,7 @@ Strings in the code are English; the Japanese is in lang_ja.py. Show them throug
 
     print(t("Wrote {path} ({n|# page|# pages})", path=dst, n=n))
 
-Language: REFOLIO_LANG (ja* -> Japanese, anything else -> English), else LC_ALL / LC_MESSAGES / LANG, else English.
+Language: REFOLIO_LANG (environment, then the settings file; ja* -> Japanese, anything else -> English), else LC_ALL / LC_MESSAGES / LANG, else English.
 A missing translation prints the English (never fails). The VS Code extension passes REFOLIO_LANG from VS Code's
 display language. Slots are `{name}` only (no str.format); `{n|# page|# pages}` picks the English singular or plural
 (`#` inside a form is the number); the Japanese uses `{n}`. tests/test_i18n.py checks the table against the code.
@@ -21,7 +21,8 @@ def normalize(lang):
 
 
 def language():
-    v = os.environ.get("REFOLIO_LANG")
+    from . import config
+    v = config.get("REFOLIO_LANG")
     if v:
         return normalize(v)
     for var in ("LC_ALL", "LC_MESSAGES", "LANG"):

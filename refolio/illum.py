@@ -97,8 +97,19 @@ def normalise(gray, bg, lo=40, hi=90):
 # there (the page lifts off the glass): the steep curve broke the last glyphs at the spine into fragments and made
 # the first ones a black smear (test book 2009 19-20, 2026-11-29: 進 栄 穂 / 総括班); with this they stay whole, at
 # the cost of a mottled grey paper there. The user found it "not bad" on that page (2026-11-29).
-SOFT = (1.3, 2.0, 25, 215)
+# sb 25 -> 60 (2026-12-03): at 25 the glyphs sunk in the shadow came out light grey and blurred (METI 2010 200-246_L,
+# found by a Gemini review). Blind A/B/C on 9 pages (25 / 60 / 95, work/sunk): glyphs read without doubt 54 / 63 / 65
+# of 67; 95 darkened the grain and the halo around the glyphs most, 60 is the balance
+SOFT = (1.3, 2.0, 60, 215)
+DEEP_SIGMA = 1.0          # clean: the Gaussian smoothing in the deep shadow, in px of a 600 dpi page (see clean)
 NEAR_MARGIN = 15
+# low resolution (pages under NEAR_ROWS rows, about 250 dpi and below): a glyph in the deep shadow is blurred into the
+# paper and can stay lighter than the lowered white point + NEAR_MARGIN, and the steep curve wiped it (METI 2009 last
+# spread at 200 dpi: the first letters of "Director", "and", "Policy" at the spine; 2009 at 200 dpi, 306 pages: the
+# last glyphs of the names at the spine). There, marks NEAR_CONTRAST darker than the paper around them and of glyph
+# size (1/300 to 1/40 of the height) count as glyphs too. Not above: at 300 and 600 dpi those glyphs were kept
+# already and the rule only found more grain in the fold (2009 at 600 dpi: grey mottle at the spine edge)
+NEAR_CONTRAST, NEAR_ROWS = 60, 2000
 
 
 def view(gray, char_px=None, black=70, white=205, deep=80, gamma=.9, offset=True, soft=SOFT):
@@ -123,6 +134,21 @@ def clean(gray, h=12, char_px=None, paper=False):
     bg = np.maximum(paper_bg(gray, char_px).astype(np.float32), 40)
     n = np.clip(gray.astype(np.float32) / bg * 245, 0, 255).astype(np.uint8)
     d = cv2.fastNlMeansDenoising(n, None, h=h, templateWindowSize=7, searchWindowSize=15)
+    # in the deep binding shadow the division raised the scan's noise with the paper (gain 2-3) and h left it as a
+    # grain over the glyphs sunk there; those glyphs are out of focus (the page lifts off the glass) and NLM, at any
+    # strength, painted them into blotches (METI 2010 200_L 浩 人, 174_L 実 晃: readable in the scan, not after;
+    # h 18 / 24 broke the strokes of 文 on 168_L). A plain Gaussian keeps a blurred glyph's shape and still smooths
+    # the grain: blended in with the gain as SOFT's tone is
+    t = np.clip((245 / bg - SOFT[0]) / (SOFT[1] - SOFT[0]), 0, 1)
+    if DEEP_SIGMA and t.any():
+        ys, xs = np.nonzero(t)
+        y0, y1 = max(0, ys.min() - 20), ys.max() + 21
+        x0, x1 = max(0, xs.min() - 20), xs.max() + 21
+        sigma = DEEP_SIGMA * gray.shape[0] / 4941             # the same look at any resolution
+        dd = cv2.GaussianBlur(np.ascontiguousarray(n[y0:y1, x0:x1]), (0, 0), sigma).astype(np.float32)
+        tt = t[y0:y1, x0:x1]
+        d = d.copy()
+        d[y0:y1, x0:x1] = np.round(d[y0:y1, x0:x1] * (1 - tt) + dd * tt).astype(np.uint8)
     if paper:
         s = cv2.fastNlMeansDenoising(n, None, h=35, templateWindowSize=7, searchWindowSize=15)
         d = np.where(glyph_area(s, d), d, np.maximum(s, cv2.GaussianBlur(s, (0, 0), 3)))
@@ -173,8 +199,19 @@ def _tone(f, gain, black=70, white=205, deep=80, gamma=.9, soft=SOFT):
     tall = st[:, cv2.CC_STAT_HEIGHT] > h / 12
     keep &= ~(tall & (st[:, cv2.CC_STAT_WIDTH] < st[:, cv2.CC_STAT_HEIGHT] / 6))
     keep[0] = False
+    found = keep[lab]
+    if h < NEAR_ROWS:
+        k0 = max(5, h // 120) | 1
+        paper = cv2.GaussianBlur(cv2.dilate(fb, np.ones((k0, k0), np.uint8)), (0, 0), k0 / 2)
+        faint = (fb < paper - NEAR_CONTRAST) & (t > 0)
+        n2, lab2, st2, _ = cv2.connectedComponentsWithStats(faint.astype(np.uint8), connectivity=8)
+        bw, bh2, area = st2[:, cv2.CC_STAT_WIDTH], st2[:, cv2.CC_STAT_HEIGHT], st2[:, cv2.CC_STAT_AREA]
+        ok = (area >= max(4, round(20 * (h / 4941) ** 2))) & (np.maximum(bw, bh2) <= h / 40) \
+            & (np.maximum(bw, bh2) >= h / 300)
+        ok[0] = False
+        found |= ok[lab2]
     k = max(9, h // 150) | 1
-    near = cv2.dilate(keep[lab].astype(np.uint8), np.ones((k, k), np.uint8)).astype(np.float32)
+    near = cv2.dilate(found.astype(np.uint8), np.ones((k, k), np.uint8)).astype(np.float32)
     w = cv2.GaussianBlur(near, (0, 0), k / 4) * (t > 0)
     if hard.ndim == 3:
         w = w[..., None]

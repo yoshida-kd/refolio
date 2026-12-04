@@ -38,10 +38,15 @@ refolio make book.pdf out.pdf --size b5                # 用紙の大きさを�
 refolio make book.pdf out.pdf --binding right          # 右綴じ（縦書き）の本: 右の頁を先に
 refolio make book.pdf out.pdf --layout off             # スキャン1枚を1頁のまま、明るさだけ直す
 refolio make book.pdf out.pdf --ocr off --sr off       # 文字の層と超解像なしで
+refolio text book.pdf --out book.md                   # 文字を Markdown に: 文字層、なければ NDLOCR-Lite、それもなければ手元の AI
 ```
 
 文字認識と超解像は、入っていれば使います（`--ocr auto`、`--sr auto`）。超解像は 300dpi 未満でスキャンした灰色の
 頁にだけかかります。
+
+`refolio text` は読むだけで、PDF は変えません。文字層のない頁は NDLOCR-Lite か、このマシンの画像を読める AI
+（設定ファイルの `AI_URL` と `AI_MODEL`。頁を送るのは localhost か `AI_ALLOW` のホストだけ）で読みます。設定ファイルは
+どの OS でも `~/.config/refolio/env` で、Priorwork・Octavo と共通です。
 
 どのコマンドも `--json` を付けると、標準出力に JSON Lines（`progress` の行のあと、`result` か `error` が1行）を
 出します。`refolio docs` は AI エージェント向けのリファレンスを出すので、Claude Code などのエージェントに

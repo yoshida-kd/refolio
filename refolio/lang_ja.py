@@ -38,4 +38,25 @@ MESSAGES = {
     "super-resolution engine: not installed": "超解像のエンジン: 入っていません",
     "GPU: works ({names})": "GPU: 使えます（{names}）",
     "GPU: does not work ({error})": "GPU: 使えません（{error}）",
+    "refolio: {path} can be read by other users; it should be mode 600 (chmod 600 {path})":
+        "refolio: {path} はほかの利用者も読めます。権限を 600 にしてください（chmod 600 {path}）",
+    "--pages: cannot read {spec} (for example 1-5,8)": "--pages: {spec} を読めません（例 1-5,8）",
+    "--pages {spec}: the PDF has {n|# page|# pages}": "--pages {spec}: この PDF は {n} 頁です",
+    "no AI model is set: give --ai-model, or set AI_MODEL in {path}":
+        "AI のモデルが決まっていません: --ai-model を付けるか、{path} に AI_MODEL を書いてください",
+    "{url} is not on this machine: Refolio sends pages only to localhost or a host in --ai-allow / AI_ALLOW":
+        "{url} はこのマシンの外です。Refolio が頁を送るのは localhost か、--ai-allow / AI_ALLOW に書いたホストだけです",
+    "the AI at {url} answered {code}: {detail}": "{url} の AI が {code} を返しました: {detail}",
+    "could not reach the AI at {url} ({reason})": "{url} の AI につながりません（{reason}）",
+    "the AI at {url} did not answer in JSON": "{url} の AI の答えが JSON ではありません",
+    "the AI at {url} answered without a message": "{url} の AI の答えに本文がありません",
+    "pages {pages} have no text layer, and no text recognition is set up: run `refolio setup --ocr`, or set AI_URL and AI_MODEL in {path}":
+        "{pages} 頁には文字層がなく、文字認識の用意もありません: `refolio setup --ocr` を実行するか、{path} に AI_URL と AI_MODEL を書いてください",
+    "no AI is set: give --ai-url and --ai-model, or set AI_URL and AI_MODEL in {path}":
+        "AI が決まっていません: --ai-url と --ai-model を付けるか、{path} に AI_URL と AI_MODEL を書いてください",
+    "Wrote {path} ({n|# page|# pages}: {engines})": "{path} を書きました（{n} 頁: {engines}）",
+    "settings: {path}": "設定: {path}",
+    "settings: {path} (none)": "設定: {path}（ありません）",
+    "environment": "環境変数",
+    "file": "ファイル",
 }

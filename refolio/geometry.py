@@ -1,6 +1,7 @@
 """Deskew and the record of every geometric step, so that coordinates can be carried between the original scan
 and the processed page (marks and boxes already stored against an older image must follow the new one)."""
 import json
+import os
 
 import cv2
 import numpy as np
@@ -137,16 +138,18 @@ class Record:
             npz = path.rsplit(".", 1)[0] + ".npz"
             np.savez_compressed(npz, **{f"{k}_x": v[0] for k, v in self._maps.items()},
                                 **{f"{k}_y": v[1] for k, v in self._maps.items()})
-            d["maps"] = npz.rsplit("/", 1)[-1]
-        json.dump(d, open(path, "w"), ensure_ascii=False, indent=1)
+            d["maps"] = os.path.basename(npz)
+        with open(path, "w", encoding="utf-8") as fh:
+            json.dump(d, fh, ensure_ascii=False, indent=1)
 
     @classmethod
     def load(cls, path):
-        d = json.load(open(path))
+        with open(path, encoding="utf-8") as fh:
+            d = json.load(fh)
         r = cls(d["source"], d["side"])
         r.steps = d["steps"]
         if "maps" in d:
-            z = np.load(path.rsplit("/", 1)[0] + "/" + d["maps"] if "/" in path else d["maps"])
+            z = np.load(os.path.join(os.path.dirname(path), d["maps"]))
             for s in r.steps:
                 if s["op"] == "warp":
                     r._maps[s["key"]] = (z[f"{s['key']}_x"], z[f"{s['key']}_y"])

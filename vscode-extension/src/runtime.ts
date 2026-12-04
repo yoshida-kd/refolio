@@ -47,6 +47,14 @@ export function uvPath(): string {
     if (ctx) {
         const bundled = path.join(ctx.extensionPath, 'bin', exe);
         if (fs.existsSync(bundled)) {
+            // the .vsix is a zip, and unpacking it may drop the executable bit (macOS, Linux): set it again
+            if (process.platform !== 'win32') {
+                try {
+                    fs.chmodSync(bundled, 0o755);
+                } catch {
+                    // a read-only install: run it as it is
+                }
+            }
             return bundled;
         }
     }

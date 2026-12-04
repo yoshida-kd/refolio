@@ -6,16 +6,23 @@ on:
   pull_request:
   workflow_dispatch:
 
-# 自動で実行するのは公開リポジトリ（yoshida-kd/refolio）だけ（Octavo・Priorwork と同じ）。非公開の refolio-dev では
-# Actions の時間を使わないよう、手で実行したときだけ動く。だからマージする前に、手元でテストを通しておく。
+# 動くのは公開リポジトリ（yoshida-kd/refolio）だけ。非公開の refolio-dev では Actions を使わない（利用者 2026-12-02。
+# refolio-dev の Actions は設定でも切ってある）。だから dev では、コミットする前に手元でテストを通しておく。
 
 jobs:
   pytest:
-    if: github.repository == 'yoshida-kd/refolio' || github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-latest
+    if: github.repository == 'yoshida-kd/refolio'
+    runs-on: ${{ matrix.os }}
     strategy:
+      fail-fast: false
       matrix:
+        os: [ubuntu-latest]
         python-version: ['3.10', '3.12', '3.13']
+        include:                                   # macOS・Windows は 1 つの版で（Octavo と同じ。2026-12-02）
+          - os: macos-latest
+            python-version: '3.12'
+          - os: windows-latest
+            python-version: '3.12'
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
@@ -25,7 +32,7 @@ jobs:
       - run: python -m pytest -q
 
   extension:
-    if: github.repository == 'yoshida-kd/refolio' || github.event_name == 'workflow_dispatch'
+    if: github.repository == 'yoshida-kd/refolio'
     runs-on: ubuntu-latest
     defaults:
       run:

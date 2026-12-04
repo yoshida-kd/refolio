@@ -69,6 +69,14 @@ export interface SrStatus {
     error?: string | null;
 }
 
+/** The settings file shared with Priorwork and Octavo (~/.config/refolio/env). Values are not shown, only where
+ * each setting comes from: "env" (REFOLIO_* in the environment) or "file". */
+export interface ConfigStatus {
+    path: string;
+    exists: boolean;
+    sources: Record<string, 'env' | 'file'>;
+}
+
 export interface DoctorResult {
     version: string;
     python: string;
@@ -77,6 +85,7 @@ export interface DoctorResult {
     packages: { opencv: string; numpy: string; pypdfium2: string };
     ocr: OcrStatus;
     sr: SrStatus;
+    config: ConfigStatus;
 }
 
 export interface DocsResult {

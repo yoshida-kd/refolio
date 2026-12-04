@@ -41,10 +41,15 @@ refolio make book.pdf out.pdf --binding right          # right-bound books (vert
 refolio make book.pdf out.pdf --layout off             # keep every scan as one page; only the brightness changes
 refolio make book.pdf out.pdf --ocr off --sr off       # without the text layer or super-resolution
 refolio layout pages/ --out clean/ --src-dpi 400      # page images already split (_L / _R): one paper size, map.csv
+refolio text book.pdf --out book.md                   # the text as Markdown: text layer, else NDLOCR-Lite, else a local AI
 ```
 
 Text recognition and super-resolution are used when they are installed (`--ocr auto`, `--sr auto`).
 Super-resolution touches only grey pages scanned below 300 dpi.
+
+`refolio text` only reads (the PDF is not changed). Pages without a text layer are read by NDLOCR-Lite, or by a
+vision model on this machine (`AI_URL` and `AI_MODEL` in the settings file; pages go only to localhost or a host in
+`AI_ALLOW`). The settings file is `~/.config/refolio/env` on every OS, shared with Priorwork and Octavo.
 
 Every command takes `--json` and then prints JSON Lines on stdout: `progress` lines, then one `result` or `error`.
 `refolio docs` prints a reference written for AI agents (Claude Code and others), so an agent can run Refolio for

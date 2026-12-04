@@ -14,21 +14,47 @@ from .illum import flatten
 from .metrics import char_height, text_lines
 
 
+FIT_RMS = .1     # _vertical_field: a line off its quadratic by more than this (glyph heights, rms) is two rows
+FLAT_FROM = .5   # _vertical_field: lines that end farther than this share of the width from the spine are straight
+SHORT_NEAR = .25  # _vertical_field: lines that end within this share of the width of the spine may be short
+
+
 def _vertical_field(lines, ch, w, spine, gw, gh, sc):
-    """dy on a (gh, gw) grid of the input (STEP spacing, full resolution): input y = output y + dy."""
+    """dy on a (gh, gw) grid of the input (STEP spacing, full resolution): input y = output y + dy.
+    A quadratic per text line through the bottoms of its glyphs at least .8 high: with the small ones (the furigana
+    under a name, small kana, commas) a line's curve followed their lower bottoms, neighbouring lines got different
+    bends, and straight lines between them came out wavy (METI 2019 92_L 企画係長, 54_R; 2026-12-02). Without them,
+    on 2009 / 2019 (306 / 268 pages): lines off straight by more than .2 glyph within 4 glyphs of the spine
+    30% / 18% before the dewarp, 11% / 10% with every glyph, 9% / 8% with the tall ones (work/bend/measure.py)."""
     samples = [[] for _ in range(gw)]
     for L in lines:
+        L = L[L[:, 3] >= .8 * ch]
+        if len(L) < 3:
+            continue
         x, y = L[:, 0], L[:, 1]
-        if x.max() - x.min() < 6 * ch:
+        # 6 glyphs wide and 4 tall glyphs, or near the spine (a quarter of the width) 3 wide and 3 glyphs: a name
+        # of 3 or 4 glyphs at the spine was left out, and its last glyph stayed low or high where the curl is
+        # (METI 2010 238_L 八板直人, a Gemini review). Lines off straight by more than .15 glyph at the spine end,
+        # 2009 / 2010 / 2019: 507 / 559 / 296 -> 289 / 306 / 185 (work/droop)
+        near = ((w / sc - x.max()) if spine == "right" else x.min()) <= SHORT_NEAR * w / sc
+        if x.max() - x.min() < (3 if near else 6) * ch or (len(L) < 4 and not near):
             continue
         p = np.polyfit(x, y, 2)
+        # a "line" that steps from one row to the next (text_lines joins a two-row title to the name beside it, each
+        # step under .35 glyph) is not a bent line: off its curve by more than FIT_RMS glyph, it is left out; and a
+        # line whose spine end is more than half the page away from the spine has no curl in it, whatever its fit
+        # says: it holds the field at 0 there. Both made the outer column of names tear, the first glyph of each
+        # name moved by another amount than the rest (METI 2022 54_L, 2015 126_L / 204_R, 2011 12_R; 2026-12-03)
+        if np.sqrt(((y - np.polyval(p, x)) ** 2).mean()) > FIT_RMS * ch:
+            continue
+        flat = ((w / sc - x.max()) if spine == "right" else x.min()) > FLAT_FROM * w / sc
         far = x.max() if spine == "left" else x.min()
         ref = np.polyval(p, far)
         a, b = x.min() - ch, x.max() + ch            # extrapolate one glyph beyond the line, not more
         for gx in range(gw):
             xs = gx * STEP / sc
             if a <= xs <= b:
-                d = np.polyval(p, xs) - ref
+                d = 0.0 if flat else np.polyval(p, xs) - ref
                 if abs(d) <= 1.5 * ch:
                     samples[gx].append((ref * sc, d * sc))
     dy = np.zeros((gh, gw), np.float32)

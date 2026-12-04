@@ -17,7 +17,7 @@ import tempfile
 import cv2
 import numpy as np
 
-from . import paths
+from . import config, paths
 from .i18n import t
 from .illum import flatten
 from .metrics import char_height
@@ -75,7 +75,7 @@ def setup(log=print):
 
 
 def engine():
-    for p in (os.environ.get("REFOLIO_ESRGAN"), os.path.join(paths.tools(), "realesrgan", EXE), shutil.which(EXE)):
+    for p in (config.get("REFOLIO_ESRGAN"), os.path.join(paths.tools(), "realesrgan", EXE), shutil.which(EXE)):
         if p and os.path.isfile(p):
             return p
     return None
@@ -102,7 +102,7 @@ def probe():
         if os.path.isdir(models):
             cmd += ["-m", models]
         try:
-            r = subprocess.run(cmd, capture_output=True, text=True, errors="replace", timeout=120)
+            r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120)
         except (OSError, subprocess.TimeoutExpired) as e:
             return dict(ok=False, gpus=[], error=str(e))
         gpus = parse_gpus(r.stderr)

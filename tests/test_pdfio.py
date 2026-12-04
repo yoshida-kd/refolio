@@ -56,3 +56,33 @@ def test_make_keeps_pages_size_and_bits(tmp_path):
     assert pdfio.page_info(dst) == pdfio.page_info(src)
     assert pdfio.bilevel_pages(dst) == {3}
     assert pdfio.page_image(dst, 2).shape == (400, 300, 3)  # the colour page stays colour
+
+
+def test_compact_writes_grey_pages_in_four_tones(tmp_path):
+    grey, _, _ = _pages()
+    w, h, kind, data = book._encode(grey, 80, compact=True)
+    assert kind == 4 and len(data) < len(book._encode(grey, 80)[3])
+    tones = book.unpack_tones(data, w, h)
+    assert set(np.unique(tones)) <= {0, 85, 170, 255}
+    assert np.abs(tones.astype(int) - grey).max() <= 43               # the nearest of the four
+    f = str(tmp_path / "c.pdf")
+    book.write_pdf(f, [(w, h, kind, data, (216.0, 288.0, 0))])
+    assert np.array_equal(pdfio.page_image(f, 1, color=False), tones)  # PDFium reads the 2-bit image back
+
+
+def test_compact_keeps_a_smooth_grey_area_as_jpeg():
+    g = np.full((800, 600), 255, np.uint8)
+    g[100:500, 100:500] = np.linspace(60, 200, 400, dtype=np.uint8)[None, :]   # a photo-like grey ramp
+    assert book._encode(g, 80, compact=True)[2] == 2
+
+
+def test_make_compact(tmp_path):
+    src, dst = str(tmp_path / "in.pdf"), str(tmp_path / "out.pdf")
+    _write(src)
+    assert book.process_pdf(src, dst, workers=1, layout=False, compact=True) == 3
+    doc = pdfio.open_pdf(dst)
+    filters = [pdfio._images(doc[i])[0].get_filters() for i in range(3)]
+    doc.close()
+    assert filters == [["FlateDecode"], ["DCTDecode"], ["FlateDecode"]]   # grey in 4 tones, colour JPEG, 1 bit
+    assert set(np.unique(pdfio.page_image(dst, 1, color=False))) <= {0, 85, 170, 255}
+    assert pdfio.bilevel_pages(dst) == {3}

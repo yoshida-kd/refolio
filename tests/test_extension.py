@@ -52,7 +52,8 @@ def test_cli_ts_names_the_result_fields():
         body = re.search(r"interface %s \{(.*?)\n\}" % name, src, re.S)[1]
         return set(re.findall(r"^\s+(\w+)\??:", body, re.M))
     assert fields("MakeResult") == {"src", "dst", "pages", "seconds", "ocr", "sr", "layout"}
-    assert fields("DoctorResult") == {"version", "python", "platform", "home", "packages", "ocr", "sr"}
+    assert fields("DoctorResult") == {"version", "python", "platform", "home", "packages", "ocr", "sr", "config"}
+    assert fields("ConfigStatus") == {"path", "exists", "sources"}
 
 
 def test_third_party_licenses_go_into_the_package():

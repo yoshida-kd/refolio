@@ -16,7 +16,7 @@ import sys
 import tempfile
 import time
 
-from . import paths
+from . import config, paths
 from .i18n import t
 
 VERSION = "2.0.0"
@@ -32,7 +32,7 @@ def _bin(env):
 
 
 def engine():
-    for p in (os.environ.get("REFOLIO_NDLOCR"), os.path.join(_bin(env_dir()), EXE), shutil.which(EXE)):
+    for p in (config.get("REFOLIO_NDLOCR"), os.path.join(_bin(env_dir()), EXE), shutil.which(EXE)):
         if p and os.path.isfile(p):
             return p
     return None
@@ -49,7 +49,7 @@ def has_gpu_runtime(exe=None):
 
 
 def uv():
-    p = os.environ.get("REFOLIO_UV") or shutil.which("uv")
+    p = config.get("REFOLIO_UV") or shutil.which("uv")
     if not p:
         raise RuntimeError(t("uv is needed to install the text recognition (set REFOLIO_UV, or put uv on PATH)"))
     return p

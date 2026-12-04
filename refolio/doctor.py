@@ -5,7 +5,7 @@ Nothing here touches the GPU unless gpu=True (then the super-resolution engine r
 import platform
 import sys
 
-from . import __version__, ocr, paths, sr
+from . import __version__, config, ocr, paths, sr
 from .i18n import t
 
 
@@ -22,6 +22,7 @@ def report(gpu=False):
                       pypdfium2=pypdfium2.version.PYPDFIUM_INFO.version),
         ocr=dict(engine=ocr.engine(), gpu_runtime=ocr.has_gpu_runtime()),
         sr=dict(engine=sr.engine()),
+        config=config.report(),
     )
     if gpu:
         r["sr"].update(sr.probe())
@@ -37,6 +38,11 @@ def human(r):
                      + (" (onnxruntime-gpu)" if r["ocr"]["gpu_runtime"] else ""))
     else:
         lines.append(t("text recognition: not installed (refolio setup --ocr)"))
+    c = r["config"]
+    src = ", ".join(f"{k} ({t('environment') if v == 'env' else t('file')})" for k, v in c["sources"].items())
+    lines.append(t("settings: {path}", path=c["path"]) if c["exists"] else t("settings: {path} (none)", path=c["path"]))
+    if src:
+        lines.append("  " + src)
     s = r["sr"]
     if s["engine"]:
         lines.append(t("super-resolution engine: {path}", path=s["engine"]))

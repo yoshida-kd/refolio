@@ -80,7 +80,8 @@ refolio make book.pdf out.pdf --size b5 --ocr off
 - **Overhead scanners** (ScanSnap SV600 and the like): not tested yet.
 - Text printed into the binding, or hidden in the fold when the copy was made, cannot be recovered. Press the
   book flat at the spine when you scan or copy it.
-- Tested mostly on Linux. macOS and Windows builds will follow.
+- Tested mostly on Linux. The macOS (Intel and Apple silicon) and Windows builds pass the automated tests on
+  each release, but have not been tried on a real machine yet: please report what you find.
 
 ## Licenses
 

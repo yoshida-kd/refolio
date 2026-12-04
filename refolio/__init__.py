@@ -1,2 +1,2 @@
 """Refolio: scans of bound books -> clean, searchable PDFs. Every step is geometric (recorded) or a smooth per-pixel gain."""
-__version__ = "0.1.4"
+__version__ = "0.1.5"

@@ -26,6 +26,7 @@ export function activate(context: vscode.ExtensionContext): void {
         vscode.commands.registerCommand('refolio.setOutputName', () => setOutputName()),
         vscode.commands.registerCommand('refolio.toggleSuperResolution', () => toggle('superResolution')),
         vscode.commands.registerCommand('refolio.toggleTextLayer', () => toggle('textLayer')),
+        vscode.commands.registerCommand('refolio.toggleCompact', () => toggle('compact')),
         vscode.commands.registerCommand('refolio.setQuality', () => setQuality()),
         vscode.commands.registerCommand('refolio.setup', () => setup()),
         vscode.commands.registerCommand('refolio.doctor', () => doctor(false)),
@@ -113,8 +114,10 @@ function rule(): OutputRule {
     return { folder: conf.get<string>('outputFolder', ''), name: conf.get<string>('outputName', DEFAULT_NAME) };
 }
 
+interface MakeOptions { quality: number; useSr: boolean; useOcr: boolean; compact: boolean }
+
 /** Before a run: installs, after asking, what the settings turn on (once a session). */
-async function prepare(): Promise<{ quality: number; useSr: boolean; useOcr: boolean }> {
+async function prepare(): Promise<MakeOptions> {
     const conf = vscode.workspace.getConfiguration('refolio');
     // on (the default): used when the engine is installed (the first setup installs it); off: never
     const useSr = conf.get<boolean>('superResolution', true);
@@ -129,7 +132,7 @@ async function prepare(): Promise<{ quality: number; useSr: boolean; useOcr: boo
         ocrAsked = true;
         await setupOcr();
     }
-    return { quality: conf.get<number>('quality', 80), useSr, useOcr };
+    return { quality: conf.get<number>('quality', 80), useSr, useOcr, compact: conf.get<boolean>('compact', false) };
 }
 
 function stageName(stage?: string): string {
@@ -140,7 +143,7 @@ function stageName(stage?: string): string {
 
 /** One `refolio make`, shown as a job in the sidebar. Throws on failure (a cancelled run removes its half-written
  * result). */
-async function makeOne(src: string, dst: string, opts: { quality: number; useSr: boolean; useOcr: boolean },
+async function makeOne(src: string, dst: string, opts: MakeOptions,
     token: vscode.CancellationToken, onProgress: (message: string, fraction: number) => void): Promise<MakeResult> {
     const job: Job = { src, dst, state: 'running', done: 0, total: 0 };
     tree.jobs.push(job);
@@ -148,7 +151,7 @@ async function makeOne(src: string, dst: string, opts: { quality: number; useSr:
     try {
         fs.mkdirSync(path.dirname(dst), { recursive: true });
         const args = ['make', src, dst, '--quality', String(opts.quality), '--sr', opts.useSr ? 'auto' : 'off',
-            '--ocr', opts.useOcr ? 'auto' : 'off'];
+            '--ocr', opts.useOcr ? 'auto' : 'off', ...(opts.compact ? ['--compact'] : [])];
         const r = await run<MakeResult>(args, {
             token,
             onProgress: (p) => {
@@ -400,7 +403,7 @@ async function setOutputName(): Promise<void> {
     }
 }
 
-async function toggle(key: 'superResolution' | 'textLayer'): Promise<void> {
+async function toggle(key: 'superResolution' | 'textLayer' | 'compact'): Promise<void> {
     const conf = vscode.workspace.getConfiguration('refolio');
     await setConf(key, !conf.get<boolean>(key, key === 'superResolution'));
 }

@@ -2,8 +2,8 @@
   "name": "refolio",
   "displayName": "Refolio",
   "description": "%extension.description%",
-  "version": "0.1.4",
-  "refolioCli": "0.1.4",
+  "version": "0.1.5",
+  "refolioCli": "0.1.5",
   "publisher": "yoshida-kd",
   "license": "MIT",
   "repository": {
@@ -88,6 +88,11 @@
       {
         "command": "refolio.toggleTextLayer",
         "title": "%command.toggleTextLayer.title%",
+        "category": "Refolio"
+      },
+      {
+        "command": "refolio.toggleCompact",
+        "title": "%command.toggleCompact.title%",
         "category": "Refolio"
       },
       {
@@ -202,6 +207,11 @@
           "type": "string",
           "default": "{name}_refolio",
           "markdownDescription": "%config.outputName%"
+        },
+        "refolio.compact": {
+          "type": "boolean",
+          "default": false,
+          "markdownDescription": "%config.compact%"
         },
         "refolio.textLayer": {
           "type": "boolean",

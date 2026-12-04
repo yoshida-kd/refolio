@@ -5,6 +5,8 @@
     refolio doctor [--gpu]                               what is installed (GPU, text recognition, super-resolution)
     refolio docs                                         the reference for AI agents (commands and the --json lines)
     refolio inbox <in_dir> <out_dir> --staging DIR       make every PDF dropped in in_dir (for a timer)
+    refolio text <in.pdf> [--out out.md] [--engine auto|layer|ndlocr|ai] [--pages 1-5] [--clean]
+                                                         the text of a PDF as Markdown (text layer, NDLOCR-Lite or a local AI)
 
   tools for one image or one step:
     refolio split  <spread.jpg>...                       where to split each spread
@@ -91,6 +93,8 @@ def _parser():
         return sub.add_parser(name, parents=[common])
     a = cmd("make"); a.add_argument("src"); a.add_argument("dst")
     a.add_argument("--quality", type=int, default=80, help="JPEG quality of the pages (default 80)")
+    a.add_argument("--compact", action="store_true",
+                   help="smaller PDF: grey pages in 4 tones instead of JPEG (about a third of the size)")
     a.add_argument("--workers", type=int, help="processes (default: half the CPUs)")
     a.add_argument("--ocr", choices=["auto", "on", "off"], default="auto",
                    help="invisible text layer (NDLOCR-Lite). auto: when it is installed")
@@ -118,6 +122,18 @@ def _parser():
     a = cmd("doctor"); a.add_argument("--gpu", action="store_true", help="also run the super-resolution engine once (uses the GPU)")
     a = cmd("docs"); a.add_argument("--lang", choices=["en", "ja"])
     a = cmd("inbox"); a.add_argument("in_dir"); a.add_argument("out_dir"); a.add_argument("--staging", required=True)
+    a = cmd("text"); a.add_argument("src")
+    a.add_argument("--out", help="Markdown file to write (default: stdout; with --json, the result's text)")
+    a.add_argument("--engine", choices=["auto", "layer", "ndlocr", "ai"], default="auto",
+                   help="auto: per page, the PDF's text layer if it has one, else NDLOCR-Lite, else the local AI")
+    a.add_argument("--pages", help="for example 1-5,8 (default: every page)")
+    a.add_argument("--clean", action="store_true", help="straighten and lift the binding shadow before reading")
+    a.add_argument("--ocr-device", choices=["auto", "cpu", "cuda"], default="auto",
+                   help="NDLOCR-Lite on the GPU (cuda) or the CPU. auto: cuda when onnxruntime-gpu is installed")
+    a.add_argument("--ai-url", help="OpenAI-compatible URL of an AI on this machine (instead of AI_URL)")
+    a.add_argument("--ai-model", help="the model (instead of AI_MODEL)")
+    a.add_argument("--ai-allow", help="hosts besides localhost that count as this machine, comma-separated "
+                                      "(instead of AI_ALLOW)")
     a = cmd("split"); a.add_argument("images", nargs="+")
     a = cmd("spreads"); a.add_argument("pdf"); a.add_argument("--csv")
     a = cmd("pages"); a.add_argument("images", nargs="+"); a.add_argument("--csv")
@@ -147,7 +163,16 @@ def _parser():
     return ap
 
 
+def _utf8_streams():
+    """stdout / stderr in UTF-8: on Windows a pipe (the extension reads the CLI through one) is in the ANSI code page,
+    and a Japanese message or file name stopped the CLI with UnicodeEncodeError (Octavo, 2026-12)."""
+    for s in (sys.stdout, sys.stderr):
+        if hasattr(s, "reconfigure") and (s.encoding or "").lower().replace("-", "") != "utf8":
+            s.reconfigure(encoding="utf-8")
+
+
 def main(argv=None):
+    _utf8_streams()
     args = _parser().parse_args(argv)
     args.json = getattr(args, "json", False)
     out = _Out(args.json)
@@ -191,7 +216,7 @@ def _run(args, out):
                         ocr_device=args.ocr_device, sr=use_sr, sr_below=args.sr_below, sr_target=args.sr_target,
                         stats=stats, progress=lambda d, total, stage: out.progress(d, total, stage=stage),
                         layout=args.layout == "on", split=args.split, size=args.size, dpi=args.dpi, binding=args.binding,
-                        dewarp=args.dewarp)
+                        dewarp=args.dewarp, compact=args.compact)
         srs = stats.get("sr")
         lay = stats.get("layout")
         text = t("Wrote {path} ({n|# page|# pages})", path=args.dst, n=n)
@@ -238,6 +263,29 @@ def _run(args, out):
             out.result(dict(text=text))
         else:
             print(text)
+
+    elif args.cmd == "text":
+        from .pdftext import AI, to_text
+        if not os.path.isfile(args.src):
+            raise FileNotFoundError(t("no such file: {path}", path=args.src))
+        ai = None
+        if args.engine in ("auto", "ai"):
+            ai = AI.from_settings(args.ai_url, args.ai_model, args.ai_allow)
+        md, used = to_text(args.src, args.pages, args.engine, args.clean, ai, device=args.ocr_device,
+                           progress=lambda d, n, stage: out.progress(d, n, stage=stage))
+        if args.out:
+            with open(args.out, "w", encoding="utf-8", newline="\n") as fh:
+                fh.write(md)
+        engines = {str(p): e for p, e in used.items()}
+        r = dict(src=args.src, pages=len(used), engines=engines, out=args.out)
+        if not args.out:
+            if not args.json:
+                sys.stdout.write(md)
+            r["text"] = md
+        counts = {e: list(used.values()).count(e) for e in ("layer", "ndlocr", "ai") if e in used.values()}
+        summary = ", ".join(f"{e} {n}" for e, n in counts.items())
+        out.result(r, text=(t("Wrote {path} ({n|# page|# pages}: {engines})", path=args.out, n=len(used),
+                                engines=summary) if args.out else None))
 
     elif args.cmd == "inbox":
         from .book import inbox

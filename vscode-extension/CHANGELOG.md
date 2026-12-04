@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.1.5 — refolio 0.1.5
+
+- New command `refolio text`: the text of a PDF as Markdown, one `=== page N ===` section per page. Per page it
+  takes the PDF's own text layer, else NDLOCR-Lite (`refolio setup --ocr`), else a vision model on this machine
+  (an OpenAI-compatible `/chat/completions`). Pages are sent only to localhost or a host in `AI_ALLOW` /
+  `--ai-allow`, never with a key. It only reads: the PDF is not changed. Priorwork and Octavo call it for scanned
+  PDFs.
+- A settings file shared with Priorwork and Octavo: `~/.config/refolio/env` on every OS (`KEY=value` lines).
+  `REFOLIO_HOME`, `REFOLIO_ESRGAN`, `REFOLIO_NDLOCR`, `REFOLIO_UV` and `REFOLIO_LANG` can be set there as well as in
+  the environment; `refolio doctor` shows where each comes from.
+- `refolio make --compact` (the extension's "smaller PDF" setting): grey pages in 4 tones instead of JPEG, about a
+  third of the size.
+- `make` no longer stops on a page that has no strip to wipe along its outer edge.
+- The binding shadow: the grey wedges in the corners at the spine are wiped whole; the grain in the deep shadow is
+  smoothed more and glyphs sunk in it are darker; faint print, glyphs in the shadow and thumb tabs cut by the
+  paper's edge are kept.
+- The outer margin is wiped also where black ground or clumps of grain sit in the corner, and stripes of thin lines
+  along the outer edge are no longer taken for the text block.
+- Curl flattening: the bend of a line is fitted on full-height glyphs only, and no longer follows rows that join
+  glyphs of different columns or that lie far from the spine (names in the outer column were torn). `layout
+  --dewarp` straightens lines too.
+- macOS and Windows: text encodings and paths are guarded; the extension is built for four platforms.
+
 ## 0.1.4 — refolio 0.1.4
 
 The first release that is not a pre-release.
