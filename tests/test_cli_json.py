@@ -50,7 +50,8 @@ def test_make_splits_spreads(tmp_path):
     r = lines[-1]
     assert r["pages"] == 4 and r["layout"]["spreads"] == 2
     assert [x["stage"] for x in lines[:-1]] == ["analyse"] * 2 + ["pages"] * 4
-    assert set(r["layout"]) == {"size", "mm", "dpi", "scale", "spreads", "split_check", "dewarped"}
+    assert set(r["layout"]) == {"size", "mm", "dpi", "scale", "spreads", "split_check", "dewarped", "overhead",
+                                "hand_check"}
 
 
 def test_json_before_the_command_works_too(tmp_path):

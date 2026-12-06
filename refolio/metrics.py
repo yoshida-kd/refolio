@@ -63,8 +63,10 @@ def shadow(gray, side):
     return float(1 - p.min() / paper), float(k / len(p))
 
 
-def text_lines(m, ch):
-    """Group glyph components of a boolean mask into horizontal text lines: list of arrays (x_center, y_bottom, w, h)."""
+def text_lines(m, ch, spine=None, near=0):
+    """Group glyph components of a boolean mask into horizontal text lines: list of arrays (x_center, y_bottom, w, h).
+    spine ("left" / "right"): also take the spine-most glyph joined to its furigana (_spine_ruby), within `near`
+    pixels of that edge; the arrays then have a 5th column, 1 for such a glyph."""
     n, _, st, cen = cv2.connectedComponentsWithStats(m.astype(np.uint8), connectivity=8)
     comps = [(cen[i][0], st[i, 1] + st[i, 3], st[i, 2], st[i, 3]) for i in range(1, n)
              if .5 * ch <= st[i, 3] <= 1.6 * ch and st[i, 2] <= 2 * ch]
@@ -81,7 +83,52 @@ def text_lines(m, ch):
             lines.append([c])
         else:
             best.append(c)
+    if spine in ("left", "right"):
+        # a name of 3 glyphs plus its joined last one makes 4: lines of 3 may still grow
+        grown = _spine_ruby([np.c_[np.array(L, float), np.zeros(len(L))] for L in lines if len(L) >= 3],
+                            [c for L in lines if len(L) < 3 for c in L], m, ch, spine, near)
+        return [L for L in grown if len(L) >= 4]
     return [np.array(L, float) for L in lines if len(L) >= 4]
+
+
+def _spine_ruby(lines, loose, m, ch, spine, near):
+    """The spine-most glyph of a line, joined to the furigana under it, is one component 1.2-2 glyphs tall whose
+    bottom is the furigana's: it fits no line by its bottom and was left out, and the dewarp left that last glyph low
+    or high where the curl is (METI 2010 58_L 博, 74_L 紀, 66_L 幸; 2026-12-05). Such a component, within `near` of
+    the spine and just beyond a line's spine end with its top level with that end glyph's top, is added to the line
+    with the line's glyph height (its bottom set from its top). Only there: anywhere in a page a tall component taken
+    this way tore rows (2010 232_R 上席総括審査官)."""
+    n, _, st, cen = cv2.connectedComponentsWithStats(m.astype(np.uint8), connectivity=8)
+    W = m.shape[1]
+    tall = [(cen[i][0], st[i, 1] + st[i, 3], st[i, 2], st[i, 3]) for i in range(1, n)
+            if 1.2 * ch < st[i, 3] <= 2 * ch and st[i, 2] <= 2 * ch]
+    tall += [c for c in loose if c[3] > 1.2 * ch]
+    members = {(round(g[0], 1), round(g[1], 1)) for L in lines for g in L}
+    tall = [c for c in tall if (round(c[0], 1), round(c[1], 1)) not in members and c[2] >= .6 * ch]
+    out = []
+    for L in lines:
+        t = L[L[:, 3] >= .8 * ch]
+        # a real line of print: at least 3 full glyphs over 4 glyphs' width (a 4-point fit over 2.5 glyphs bent the
+        # field by half a glyph: METI 2010 46_L, 2026-12-05)
+        if len(t) < 3 or t[:, 0].max() - t[:, 0].min() < 4 * ch:
+            out.append(L)
+            continue
+        end = L[np.argmax(L[:, 0])] if spine == "right" else L[np.argmin(L[:, 0])]
+        top = end[1] - end[3]
+        hs = L[(L[:, 3] >= .8 * ch) & (L[:, 3] <= 1.2 * ch), 3]
+        h = float(np.median(hs)) if len(hs) else float(ch)
+        best = None
+        for c in tall:
+            gap = (c[0] - end[0]) if spine == "right" else (end[0] - c[0])
+            zone = (W - c[0]) if spine == "right" else c[0]
+            if .5 * ch < gap <= 2.5 * ch and zone <= near and abs((c[1] - c[3]) - top) <= .35 * ch:
+                if best is None or gap < best[0]:
+                    best = (gap, c)
+        if best is not None:
+            c = best[1]
+            L = np.vstack([L, [c[0], c[1] - c[3] + h, c[2], h, 1]])
+        out.append(L)
+    return out
 
 
 def curvature(gray, scale=2):

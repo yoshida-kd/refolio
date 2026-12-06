@@ -70,6 +70,15 @@ def test_compact_writes_grey_pages_in_four_tones(tmp_path):
     assert np.array_equal(pdfio.page_image(f, 1, color=False), tones)  # PDFium reads the 2-bit image back
 
 
+def test_compact_page_is_read_in_full_tones(tmp_path):
+    grey, _, _ = _pages()
+    r = book._encode(grey, 80, compact="ocr")
+    assert r[:4] == book._encode(grey, 80, compact=True)              # the PDF gets the same 4 tones
+    book._ocr_image(str(tmp_path / "p"), *r)
+    seen = cv2.imread(str(tmp_path / "p.jpg"), cv2.IMREAD_GRAYSCALE)
+    assert len(np.unique(seen)) > 4 and np.abs(seen.astype(int) - grey).mean() < 3   # the text layer reads this
+
+
 def test_compact_keeps_a_smooth_grey_area_as_jpeg():
     g = np.full((800, 600), 255, np.uint8)
     g[100:500, 100:500] = np.linspace(60, 200, 400, dtype=np.uint8)[None, :]   # a photo-like grey ramp

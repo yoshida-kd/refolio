@@ -58,7 +58,8 @@ you.
 ## Not yet supported
 
 - Vertical text: give `--binding right`; it is not detected yet.
-- Overhead scanners (ScanSnap SV600 and the like) are not tested yet.
+- Overhead scanners (ScanSnap SV600), experimental: tried on one book so far. Within about 1-3 cm of the spine the
+  print stays narrower than the rest, most of all the last glyph or two.
 - Text that was hidden in the fold when the book was scanned or copied cannot be recovered: press the book flat at
   the spine.
 

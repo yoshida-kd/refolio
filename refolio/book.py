@@ -54,7 +54,10 @@ def _encode(out, quality, compact=False):
         q = ((out.astype(np.uint16) * 3 + 127) // 255).astype(np.uint8)
         q = np.pad(q, ((0, 0), (0, -w % 4)))
         packed = (q[:, 0::4] << 6) | (q[:, 1::4] << 4) | (q[:, 2::4] << 2) | q[:, 3::4]
-        return w, h, 4, zlib.compress(packed.tobytes(), 9)
+        packed = zlib.compress(packed.tobytes(), 9)
+        if compact == "ocr":                                 # the page in full tones, for the text layer only
+            return w, h, 4, packed, cv2.imencode(".jpg", out, [cv2.IMWRITE_JPEG_QUALITY, 95])[1].tobytes()
+        return w, h, 4, packed
     return w, h, out.ndim, cv2.imencode(".jpg", out, [cv2.IMWRITE_JPEG_QUALITY, quality])[1].tobytes()
 
 
@@ -91,10 +94,18 @@ def _scan(pdf, page, rot, color, sr_png=None):
 
 
 def _analyse_one(job):
-    pdf, page, rot, split, prior, dewarp = job
+    pdf, page, rot, split, prior, dewarp = job[:6]
+    overhead = job[6] if len(job) > 6 else "auto"
     cv2.setNumThreads(1)
-    from .layout import analyse
-    return analyse(_scan(pdf, page, rot, False), split, prior, dewarp)
+    from .layout import SPREAD_ASPECT, analyse, analyse_sv600
+    gray = _scan(pdf, page, rot, False)
+    if overhead != "off" and split != "off" and gray.shape[1] / gray.shape[0] > SPREAD_ASPECT:
+        from .sv600 import is_sv600
+        if overhead == "on" or is_sv600(gray):
+            a = analyse_sv600(_scan(pdf, page, rot, True), dewarp)
+            if a is not None:
+                return a
+    return analyse(gray, split, prior, dewarp)
 
 
 def _page_one(job):
@@ -111,11 +122,23 @@ def _page_one(job):
     if bits:
         g = put(cv2.cvtColor(crop, cv2.COLOR_BGR2GRAY), placed, s) >= 128
         return g.shape[1], g.shape[0], 1, zlib.compress(np.packbits(g, axis=1).tobytes(), 9)
+    hand = None
+    if part.get("hand"):                 # an SV600 page held by hand: measured without it, then white (not on print)
+        from .layout import HAND_ON_PRINT
+        from .sv600 import hand as find_hand, without_hand
+        # on print or not is the analysis' call (the one reported by plan's hand_check): on the cut page the
+        # straightening's corners leave the dark lines of the page-edge stack free of the image edge, and they
+        # passed for print beside a thumb (2023 index p. 1: 194 px clear when analysed, 1 px on the cut page)
+        hand = find_hand(crop, s)[0] if part["hand"]["clearance"] > HAND_ON_PRINT else None
+        if hand is not None:
+            crop = without_hand(crop, hand)
     if has_colour(crop):
-        out = put(clear_edges(clear_outer(clear_ground(view_color(crop)), part, s), part, s), placed, s)
+        v = view_color(crop)
     else:
-        out = put(clear_edges(clear_outer(clear_ground(view(clean(cv2.cvtColor(crop, cv2.COLOR_BGR2GRAY), paper=True))),
-                                          part, s), part, s), placed, s)
+        v = view(clean(cv2.cvtColor(crop, cv2.COLOR_BGR2GRAY), paper=True))
+    if hand is not None:
+        v[hand] = 255
+    out = put(clear_edges(clear_outer(clear_ground(v), part, s), part, s), placed, s)
     return _encode(out, quality, compact)
 
 
@@ -194,9 +217,13 @@ def unpack_tones(data, w, h):
     return (q * 85).astype(np.uint8)
 
 
-def _ocr_image(path, w, h, ch, data):
-    """The page as the OCR sees it: exactly the pixels written into the PDF."""
-    if ch == 1:
+def _ocr_image(path, w, h, ch, data, full=None):
+    """The page as the OCR sees it: the pixels written into the PDF, or for a page written in 4 tones (compact) the
+    page before its tones were reduced (full: JPEG)."""
+    if full is not None:
+        with open(path + ".jpg", "wb") as fh:
+            fh.write(full)
+    elif ch == 1:
         bits = np.unpackbits(np.frombuffer(zlib.decompress(data), np.uint8).reshape(h, -1), axis=1)[:, :w]
         cv2.imwrite(path + ".png", (bits * 255).astype(np.uint8))
     elif ch == 4:
@@ -207,8 +234,8 @@ def _ocr_image(path, w, h, ch, data):
 
 
 def _super_resolve(src, info, bits, out_dir, below, target, report):
-    """Super-resolution of the low-resolution grey pages, one at a time (it runs on the GPU): x4 with Real-ESRGAN,
-    kept only if glyph_guard finds every glyph of the scan unchanged, then resized to `target` dpi and saved as PNG.
+    """Super-resolution of the low-resolution grey pages, one at a time (it runs on the GPU): x4 with Real-ESRGAN on
+    the flattened page, the scan kept where the binding shadow is deep (sr.upscale_shaded), kept only if glyph_guard finds every glyph of the scan unchanged, then resized to `target` dpi and saved as PNG.
     Returns ({page: png}, stats). Colour pages, 1-bit pages and pages at `below` dpi or more are left as scanned.
     If the engine fails (no usable GPU), the remaining pages are left as scanned and the error is reported."""
     from . import sr
@@ -228,7 +255,7 @@ def _super_resolve(src, info, bits, out_dir, below, target, report):
             continue
         g = cv2.cvtColor(im, cv2.COLOR_BGR2GRAY)
         try:
-            u = sr.upscale(g, 4)
+            u = sr.upscale_shaded(g, 4)
         except Exception as e:                               # noqa: BLE001 - leave the rest as scanned
             stats["error"] = str(e)
             stats["skipped"] += len(todo) - k
@@ -251,17 +278,19 @@ def _super_resolve(src, info, bits, out_dir, below, target, report):
 
 def process_pdf(src, dst, workers=None, quality=80, progress=None, ocr=False, ocr_device="auto",
                 sr=False, sr_below=300, sr_target=400, stats=None, layout=True, split="auto", size="auto",
-                dpi=400, binding="left", dewarp="auto", compact=False):
+                dpi=400, binding="left", dewarp="auto", compact=True, overhead="auto"):
     """src PDF -> dst PDF (written in place; the caller moves it). Returns the number of pages written. A
     black-and-white page is kept as 1 bit (80: 1970 本省 130MB -> 121MB (90: 158MB), still clean).
     layout=True: spreads are split into pages, each page straightened, trimmed and placed on one standard paper
     size for the whole book (layout.py; split auto|on|off, size auto|a4|b5|..., dpi: the highest output
     resolution, binding left|right: which page of a spread comes first, dewarp auto|on|off: page curl near the
-    spine). layout=False: every scan stays one page
+    spine, overhead auto|on|off: spreads scanned from above on a black ground, as by the ScanSnap SV600 (sv600.py:
+    each page straightened between its curved edges, hands white; auto: sv600.is_sv600). layout=False: every scan
+    stays one page
     as it is (same size and resolution), only the brightness changes.
     progress(done, total, stage) is called as scans are looked at ("analyse"), super-resolved ("sr"), pages made
     ("pages") and read ("ocr").
-    compact=True: grey pages in 4 tones instead of JPEG (_encode; about a third of the size).
+    compact (default True): grey pages in 4 tones instead of JPEG (_encode; about a third of the size).
     ocr=True: the pages as written are read by NDLOCR-Lite and get an invisible text layer.
     sr=True: grey pages scanned below sr_below dpi are super-resolved to sr_target dpi where the glyph guard passes
     (_super_resolve). stats: a dict that receives {"sr": ...} and {"layout": ...}."""
@@ -280,6 +309,10 @@ def process_pdf(src, dst, workers=None, quality=80, progress=None, ocr=False, oc
             pngs, st = _super_resolve(src, info, bits, srdir, sr_below, sr_target, report)
             if stats is not None:
                 stats["sr"] = st
+        # compact pages are read for the text layer before their tones are reduced: in 4 tones NDLOCR-Lite found 13
+        # of 470 METI truth names fewer on a flatbed scan (2023 特許庁 148-157), 22 of 413 fewer on the SV600 one
+        if compact and ocr:
+            compact = "ocr"
         if not layout:
             jobs = [(src, i + 1, quality, i + 1 in bits, pngs.get(i + 1), compact) for i in range(len(info))]
             return _make(dst, _one, jobs, info, pool, report, ocr, ocr_device)
@@ -290,7 +323,7 @@ def process_pdf(src, dst, workers=None, quality=80, progress=None, ocr=False, oc
         prior = "spread" if sum(wide) * 2 >= len(wide) else "single"
         analyses = []
         with pool() as ex:
-            for i, a in enumerate(ex.map(_analyse_one, [(src, i + 1, rot, split, prior, dewarp)
+            for i, a in enumerate(ex.map(_analyse_one, [(src, i + 1, rot, split, prior, dewarp, overhead)
                                                         for i, (_, _, rot) in enumerate(info)])):
                 analyses.append(a)
                 report(i + 1, len(info), "analyse")
@@ -323,7 +356,7 @@ def _make(dst, fn, jobs, info, pool, report, ocr, ocr_device):
         res = []
         with pool() as ex:
             for i, r in enumerate(ex.map(fn, jobs)):
-                res.append(r)
+                res.append(r[:4])
                 _ocr_image(os.path.join(d, f"p{i + 1:05d}"), *r)
                 report(i + 1, len(info), "pages")
         text = ocrmod.recognize_dir(d, progress=lambda k, n: report(k, n, "ocr"), device=ocr_device)

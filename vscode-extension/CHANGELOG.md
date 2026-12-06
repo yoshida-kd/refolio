@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.1.7 — refolio 0.1.7
+
+- Experimental: books scanned from above on a black ground (ScanSnap SV600) are recognised and made into pages: each
+  spread is split along its crease (a slanted one too), each page straightened between its curved top and bottom
+  edges, the hands holding the book painted white, rows bent beside a pressing finger levelled, and the pages put on
+  the A size nearest the book (`refolio make --overhead auto|on|off`). A hand over the print is left as scanned and
+  reported. Tried on one book (a 3 cm B6 handbook) so far. Known limit: within about 1-3 cm of the gutter the print
+  stays narrower than elsewhere (the paper turns away from the camera there). A thick book comes out sharper raised
+  about 5 cm (the SV600's focus is fixed). The scanning tips on the website have the ScanSnap Home settings.
+- New setting "Paper size" (`refolio.paperSize`): the paper of the made PDF (`auto`, or a named size).
+- "Smaller PDF" (`--compact`) is on by default. The text layer is still read from the page in full tones.
+- A line the text recognition gave twice is written into the text layer once (search found it twice, and a copy
+  held it twice).
+- Cleaner pages at the gutter of flatbed scans: wedge-shaped shadows in the corners, grain in the deep shadow, glyphs
+  at the spine joined to their furigana, page edges as dark as the scanner's ground.
+- `--sr`: the page is upscaled after the shadow is evened out, and the scan is kept where the binding shadow is
+  deep. A model the engine does not have is refused instead of giving a black page.
+- After the extension is updated, it brings its own Python environment to the refolio version it needs when it
+  starts (before, the environment kept the refolio of the first set up until "Refolio: Set up" was run again).
+- The environment's `refolio` is put on the terminals' PATH only when it is that version.
+
 ## 0.1.6 — refolio 0.1.6
 
 The same as 0.1.5, which reached PyPI only: the extension could not be packaged for Windows, so none was published.

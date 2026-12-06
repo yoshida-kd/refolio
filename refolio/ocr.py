@@ -101,10 +101,27 @@ def parse(path):
             if not pts or not x.get("text"):
                 continue
             xs, ys = [p[0] for p in pts], [p[1] for p in pts]
-            lines.append(dict(box=(min(xs), min(ys), max(xs), max(ys)), text=x["text"],
+            box = (min(xs), min(ys), max(xs), max(ys))
+            # NDLOCR-Lite sometimes gives one line twice, same text and box (2023 SV600 p. 150 支援係長; a quarter of
+            # the pages of 2009 and 2013): written twice, search found it twice and a copy held it twice (pdf.js)
+            if any(o["text"] == x["text"] and _overlap(o["box"], box) >= SAME_LINE for o in lines):
+                continue
+            lines.append(dict(box=box, text=x["text"],
                               vertical=str(x.get("isVertical", "false")).lower() == "true",
                               confidence=float(x.get("confidence", 0))))
     return lines
+
+
+SAME_LINE = .8   # parse: a line of the same text overlapping an earlier one this much (intersection over union) is it
+
+
+def _overlap(a, b):
+    w = min(a[2], b[2]) - max(a[0], b[0])
+    h = min(a[3], b[3]) - max(a[1], b[1])
+    if w <= 0 or h <= 0:
+        return 0.0
+    i = w * h
+    return i / ((a[2] - a[0]) * (a[3] - a[1]) + (b[2] - b[0]) * (b[3] - b[1]) - i)
 
 
 def _gpu_env(exe):
@@ -135,7 +152,7 @@ def _run(exe, img_dir, out_dir, device, n, progress):
         err.seek(0)
         tail = err.read().decode("utf-8", "replace").strip().splitlines()
         raise RuntimeError(t("text recognition failed: {error}", error=tail[-1] if tail else p.returncode))
-    if progress:
+    if progress and seen != n:                               # the loop may have reported the last one already
         progress(n, n)
 
 

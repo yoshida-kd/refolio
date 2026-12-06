@@ -163,7 +163,7 @@ export class Tree implements vscode.TreeDataProvider<Node> {
                 break;
             case 'compact':
                 label = vscode.l10n.t('Smaller PDF');
-                value = onOff(conf.get<boolean>('compact', false));
+                value = onOff(conf.get<boolean>('compact', true));
                 command = 'refolio.toggleCompact';
                 icon = 'fold';
                 break;

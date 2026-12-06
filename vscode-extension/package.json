@@ -2,8 +2,8 @@
   "name": "refolio",
   "displayName": "Refolio",
   "description": "%extension.description%",
-  "version": "0.1.6",
-  "refolioCli": "0.1.6",
+  "version": "0.1.7",
+  "refolioCli": "0.1.7",
   "publisher": "yoshida-kd",
   "license": "MIT",
   "repository": {
@@ -210,13 +210,19 @@
         },
         "refolio.compact": {
           "type": "boolean",
-          "default": false,
+          "default": true,
           "markdownDescription": "%config.compact%"
         },
         "refolio.textLayer": {
           "type": "boolean",
           "default": false,
           "markdownDescription": "%config.textLayer%"
+        },
+        "refolio.paperSize": {
+          "type": "string",
+          "default": "auto",
+          "enum": ["auto", "a6", "b6", "a5", "b5", "a4", "b4", "a3", "letter"],
+          "markdownDescription": "%config.paperSize%"
         },
         "refolio.superResolution": {
           "type": "boolean",

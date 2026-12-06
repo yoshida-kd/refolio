@@ -56,13 +56,27 @@ function report(e: unknown): void {
     void vscode.window.showErrorMessage(`Refolio: ${msg}`);
 }
 
+let updateTried = false;
+
 async function refreshStatus(): Promise<void> {
     const cmd = refolioCommand();
     tree.doctor = undefined;
     tree.problem = undefined;
     if (cmd) {
-        const v = await cliVersion(cmd);
+        let v = await cliVersion(cmd);
         const explicit = !!vscode.workspace.getConfiguration('refolio').get<string>('command', '');
+        const own = !explicit && cmd === runtime.envRefolio();
+        // the environment from an earlier version of the extension: update it once, at start (it is ours)
+        if (own && v && v !== runtime.extensionVersion() && !runtime.customInstall() && !updateTried) {
+            updateTried = true;
+            try {
+                await runtime.update(out);
+                v = await cliVersion(cmd);
+            } catch (e) {
+                report(e);
+            }
+        }
+        runtime.exposeOnPath(own && !!v && (v === runtime.extensionVersion() || runtime.customInstall()));
         if (v && (explicit || v === runtime.extensionVersion())) {
             try {
                 tree.doctor = await run<DoctorResult>(['doctor']);
@@ -114,7 +128,7 @@ function rule(): OutputRule {
     return { folder: conf.get<string>('outputFolder', ''), name: conf.get<string>('outputName', DEFAULT_NAME) };
 }
 
-interface MakeOptions { quality: number; useSr: boolean; useOcr: boolean; compact: boolean }
+interface MakeOptions { quality: number; useSr: boolean; useOcr: boolean; compact: boolean; size: string }
 
 /** Before a run: installs, after asking, what the settings turn on (once a session). */
 async function prepare(): Promise<MakeOptions> {
@@ -132,7 +146,8 @@ async function prepare(): Promise<MakeOptions> {
         ocrAsked = true;
         await setupOcr();
     }
-    return { quality: conf.get<number>('quality', 80), useSr, useOcr, compact: conf.get<boolean>('compact', false) };
+    return { quality: conf.get<number>('quality', 80), useSr, useOcr, compact: conf.get<boolean>('compact', true),
+        size: conf.get<string>('paperSize', 'auto') };
 }
 
 function stageName(stage?: string): string {
@@ -151,7 +166,7 @@ async function makeOne(src: string, dst: string, opts: MakeOptions,
     try {
         fs.mkdirSync(path.dirname(dst), { recursive: true });
         const args = ['make', src, dst, '--quality', String(opts.quality), '--sr', opts.useSr ? 'auto' : 'off',
-            '--ocr', opts.useOcr ? 'auto' : 'off', ...(opts.compact ? ['--compact'] : [])];
+            '--ocr', opts.useOcr ? 'auto' : 'off', '--size', opts.size, '--compact', opts.compact ? 'on' : 'off'];
         const r = await run<MakeResult>(args, {
             token,
             onProgress: (p) => {
@@ -405,7 +420,7 @@ async function setOutputName(): Promise<void> {
 
 async function toggle(key: 'superResolution' | 'textLayer' | 'compact'): Promise<void> {
     const conf = vscode.workspace.getConfiguration('refolio');
-    await setConf(key, !conf.get<boolean>(key, key === 'superResolution'));
+    await setConf(key, !conf.get<boolean>(key, key !== 'textLayer'));
 }
 
 async function setQuality(): Promise<void> {

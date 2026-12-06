@@ -19,6 +19,42 @@ FLAT_FROM = .5   # _vertical_field: lines that end farther than this share of th
 SHORT_NEAR = .25  # _vertical_field: lines that end within this share of the width of the spine may be short
 
 
+def _line_samples(L, ch, w, spine, gw, sc, samples, window=None):
+    """Add one text line's samples (ref y, dy) to `samples` per grid column; window: (lo, hi) in small-image x, the
+    only columns it may give samples to. See _vertical_field."""
+    L = L[L[:, 3] >= .8 * ch]
+    if len(L) < 3:
+        return
+    x, y = L[:, 0], L[:, 1]
+    # 6 glyphs wide and 4 tall glyphs, or near the spine (a quarter of the width) 3 wide and 3 glyphs: a name
+    # of 3 or 4 glyphs at the spine was left out, and its last glyph stayed low or high where the curl is
+    # (METI 2010 238_L 八板直人, a Gemini review). Lines off straight by more than .15 glyph at the spine end,
+    # 2009 / 2010 / 2019: 507 / 559 / 296 -> 289 / 306 / 185 (work/droop)
+    near = ((w / sc - x.max()) if spine == "right" else x.min()) <= SHORT_NEAR * w / sc
+    if x.max() - x.min() < (3 if near else 6) * ch or (len(L) < 4 and not near):
+        return
+    p = np.polyfit(x, y, 2)
+    # a "line" that steps from one row to the next (text_lines joins a two-row title to the name beside it, each
+    # step under .35 glyph) is not a bent line: off its curve by more than FIT_RMS glyph, it is left out; and a
+    # line whose spine end is more than half the page away from the spine has no curl in it, whatever its fit
+    # says: it holds the field at 0 there. Both made the outer column of names tear, the first glyph of each
+    # name moved by another amount than the rest (METI 2022 54_L, 2015 126_L / 204_R, 2011 12_R; 2026-12-03)
+    if np.sqrt(((y - np.polyval(p, x)) ** 2).mean()) > FIT_RMS * ch:
+        return
+    flat = ((w / sc - x.max()) if spine == "right" else x.min()) > FLAT_FROM * w / sc
+    far = x.max() if spine == "left" else x.min()
+    ref = np.polyval(p, far)
+    a, b = x.min() - ch, x.max() + ch            # extrapolate one glyph beyond the line, not more
+    if window is not None:
+        a, b = max(a, window[0]), min(b, window[1])
+    for gx in range(gw):
+        xs = gx * STEP / sc
+        if a <= xs <= b:
+            d = 0.0 if flat else np.polyval(p, xs) - ref
+            if abs(d) <= 1.5 * ch:
+                samples[gx].append((ref * sc, d * sc))
+
+
 def _vertical_field(lines, ch, w, spine, gw, gh, sc):
     """dy on a (gh, gw) grid of the input (STEP spacing, full resolution): input y = output y + dy.
     A quadratic per text line through the bottoms of its glyphs at least .8 high: with the small ones (the furigana
@@ -28,35 +64,20 @@ def _vertical_field(lines, ch, w, spine, gw, gh, sc):
     30% / 18% before the dewarp, 11% / 10% with every glyph, 9% / 8% with the tall ones (work/bend/measure.py)."""
     samples = [[] for _ in range(gw)]
     for L in lines:
-        L = L[L[:, 3] >= .8 * ch]
-        if len(L) < 3:
-            continue
-        x, y = L[:, 0], L[:, 1]
-        # 6 glyphs wide and 4 tall glyphs, or near the spine (a quarter of the width) 3 wide and 3 glyphs: a name
-        # of 3 or 4 glyphs at the spine was left out, and its last glyph stayed low or high where the curl is
-        # (METI 2010 238_L 八板直人, a Gemini review). Lines off straight by more than .15 glyph at the spine end,
-        # 2009 / 2010 / 2019: 507 / 559 / 296 -> 289 / 306 / 185 (work/droop)
-        near = ((w / sc - x.max()) if spine == "right" else x.min()) <= SHORT_NEAR * w / sc
-        if x.max() - x.min() < (3 if near else 6) * ch or (len(L) < 4 and not near):
-            continue
-        p = np.polyfit(x, y, 2)
-        # a "line" that steps from one row to the next (text_lines joins a two-row title to the name beside it, each
-        # step under .35 glyph) is not a bent line: off its curve by more than FIT_RMS glyph, it is left out; and a
-        # line whose spine end is more than half the page away from the spine has no curl in it, whatever its fit
-        # says: it holds the field at 0 there. Both made the outer column of names tear, the first glyph of each
-        # name moved by another amount than the rest (METI 2022 54_L, 2015 126_L / 204_R, 2011 12_R; 2026-12-03)
-        if np.sqrt(((y - np.polyval(p, x)) ** 2).mean()) > FIT_RMS * ch:
-            continue
-        flat = ((w / sc - x.max()) if spine == "right" else x.min()) > FLAT_FROM * w / sc
-        far = x.max() if spine == "left" else x.min()
-        ref = np.polyval(p, far)
-        a, b = x.min() - ch, x.max() + ch            # extrapolate one glyph beyond the line, not more
-        for gx in range(gw):
-            xs = gx * STEP / sc
-            if a <= xs <= b:
-                d = 0.0 if flat else np.polyval(p, xs) - ref
-                if abs(d) <= 1.5 * ch:
-                    samples[gx].append((ref * sc, d * sc))
+        added = L.shape[1] > 4 and L[:, 4].any()
+        if added:
+            # a line that has its spine-most glyph only because it was joined to its furigana (_spine_ruby): the
+            # line as it was (without it) still holds the field everywhere, and the fit with it only at its spine
+            # end, from 3 glyphs before that glyph. Over the whole line it moved other rows' furigana a little
+            # (METI 2010 46_L たかぎ ゆう; 2026-12-05)
+            g = L[L[:, 4] == 1][0]
+            cut = g[0] - 3 * ch if spine == "right" else g[0] + 3 * ch
+            end, rest = ((cut, np.inf), (-np.inf, cut)) if spine == "right" else ((-np.inf, cut), (cut, np.inf))
+            if (L[:, 4] == 0).sum() >= 4:                # text_lines kept it before only with 4 glyphs
+                _line_samples(L[L[:, 4] == 0, :4], ch, w, spine, gw, sc, samples, rest)
+            _line_samples(L[:, :4], ch, w, spine, gw, sc, samples, end)
+        else:
+            _line_samples(L[:, :4], ch, w, spine, gw, sc, samples)
     dy = np.zeros((gh, gw), np.float32)
     have = [i for i in range(gw) if len(samples[i]) >= 2]
     if not have:
@@ -137,7 +158,7 @@ def dewarp(gray, spine, scale=2, stretch=True, method="glyphs", k=None, k_min=0.
     info = dict(char_px=ch * scale, lines=0, stretch_max=1.0, dy_max=0.0)
     if not ch:
         return gray.copy(), None, None, info
-    lines = text_lines(m, ch)
+    lines = text_lines(m, ch, spine=spine, near=SHORT_NEAR * small.shape[1])
     gw, gh = -(-W // STEP) + 1, -(-H // STEP) + 1
     dy, nl = _vertical_field(lines, ch, W, spine, gw, gh, scale)
     info["lines"] = nl

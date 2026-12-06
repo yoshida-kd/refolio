@@ -78,7 +78,10 @@ def test_parse_ndlocr_json(tmp_path):
     p.write_text(json.dumps({"contents": [[
         {"boundingBox": [[10, 20], [10, 40], [110, 20], [110, 40]], "text": "鉱山局", "isVertical": "false", "confidence": .9},
         {"boundingBox": [[200, 20], [200, 300], [230, 20], [230, 300]], "text": "縦", "isVertical": "true", "confidence": .8},
+        {"boundingBox": [[10, 20], [10, 40], [110, 20], [110, 40]], "text": "鉱山局", "isVertical": "false", "confidence": .9},
+        {"boundingBox": [[300, 20], [300, 40], [400, 20], [400, 40]], "text": "鉱山局", "isVertical": "false", "confidence": .9},
         {"boundingBox": [], "text": "x", "isVertical": "false"}]], "imginfo": {}}), encoding="utf-8")
     assert ocr.parse(str(p)) == [
         dict(box=(10, 20, 110, 40), text="鉱山局", vertical=False, confidence=.9),
-        dict(box=(200, 20, 230, 300), text="縦", vertical=True, confidence=.8)]
+        dict(box=(200, 20, 230, 300), text="縦", vertical=True, confidence=.8),
+        dict(box=(300, 20, 400, 40), text="鉱山局", vertical=False, confidence=.9)]   # the same line twice: once

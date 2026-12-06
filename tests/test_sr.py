@@ -70,3 +70,17 @@ def test_a_failing_engine_leaves_the_rest(tmp_path, monkeypatch):
 def test_release_names():
     assert sr.release_os("linux") == "ubuntu" and sr.release_os("darwin") == "macos" and sr.release_os("win32") == "windows"
     assert set(sr.SHA256) == {"ubuntu", "macos", "windows"}
+
+
+def test_shaded_upscale_keeps_the_scan_in_a_deep_shadow(tmp_path, monkeypatch):
+    """upscale_shaded: the model's result on light paper, the plain resize where the paper is darker than lo."""
+    import cv2
+    import numpy as np
+    monkeypatch.setenv("REFOLIO_ESRGAN", _engine(tmp_path, "marked", "u[:] = 0"))
+    g = np.full((200, 300), 230, np.uint8)
+    g[:, :100] = 90                                          # a deep binding shadow on the left third
+    u = sr.upscale_shaded(g, 4)
+    base = cv2.resize(g, (1200, 800), interpolation=cv2.INTER_CUBIC)
+    assert u.shape == (800, 1200)
+    assert np.array_equal(u[:, :200], base[:, :200])          # deep shadow: the scan, resized
+    assert u[:, 800:].max() == 0                              # light paper: the model's (here all black) result

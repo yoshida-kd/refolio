@@ -244,7 +244,7 @@ def has_colour(bgr, sat=60, share=.002):
     return float(((hsv[..., 1] > sat) & (hsv[..., 2] > 80)).mean()) > share
 
 
-def page_box(gray, spine, frac=.8, ink_dark=50, pad=.012, zone=.25, margin=.03):
+def page_box(gray, spine, frac=.8, ink_dark=50, pad=.012, zone=.25, margin=.03, ground=.35):
     """The paper's extent (x0, y0, x1, y1): trims the band outside the page (black scanner ground, the book's fore-edge
     stripes) on the outer side and at top and bottom. The spine side is never trimmed. Tuned on ~200 dpi pages; larger
     pages are measured at a quarter size.
@@ -252,7 +252,8 @@ def page_box(gray, spine, frac=.8, ink_dark=50, pad=.012, zone=.25, margin=.03):
     darker than `frac` of the paper; it ends at the first 3 bright columns/rows. Never trims past ink: thin dark
     strokes (black-hat over a window a little larger than a glyph) stop it, so text in the binding shadow stays.
     margin: the white scanner margin allowed before the band (share of the side; a page lying askew starts its
-    band further in: METI 2009 30_L, 3.2%)."""
+    band further in: METI 2009 30_L, 3.2%). ground: rows / columns darker than this share of the paper are scanner
+    ground, and their ink does not stop the trim."""
     H, W = gray.shape
     s = 4 if W > 2000 else 1
     g = cv2.resize(gray, (W // s, H // s), interpolation=cv2.INTER_AREA) if s > 1 else gray
@@ -267,7 +268,10 @@ def page_box(gray, spine, frac=.8, ink_dark=50, pad=.012, zone=.25, margin=.03):
         n = len(prof)
         z = int(zone * n)
         seg = prof[:z] if from_start else prof[n - z:][::-1]          # outside -> inside
-        inks = np.nonzero((inkprof[:z] if from_start else inkprof[n - z:][::-1]) >= 8)[0]
+        # ink on rows/columns as dark as the scanner ground is the band's own edge next to the paper (black-hat
+        # sees it within a window of the bright paper), not print: it stopped the trim at the band's top and left
+        # its lower half on the page, which the cleanup turned into a row of grain (METI 2009 50_L; 2026-12-05)
+        inks = np.nonzero(((inkprof[:z] if from_start else inkprof[n - z:][::-1]) >= 8) & (seg > ground * paper))[0]
         bright = seg >= frac * paper
         i = 0
         while i < min(len(seg), int(margin * n)) and bright[i]:

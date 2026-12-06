@@ -26,6 +26,7 @@ SIZES = {"a6": (105, 148), "b6": (128, 182), "a5": (148, 210), "b5": (182, 257),
 AUTO = ("a6", "b6", "a5", "b5", "a4", "b4", "a3")
 SPREAD_ASPECT = 1.15      # wider than this (width / height) is taken as two pages side by side
 ALIGN_LIMIT = .04         # a page whose text block is off the book's by more than this share of the paper is centred
+OVERHEAD_SIZES = ("a6", "a5", "a4", "a3")   # --size auto for a book scanned from above: the nearest of these
 SPARSE = 60               # a text block found on fewer marks of glyph size does not place its page: the paper is
                           # centred (METI 2010 258_L, one name and a rule: 24 marks; the next fewest of 2009/2010/2019,
                           # 105)
@@ -39,6 +40,7 @@ DEWARP_DY, DEWARP_STRETCH = .3, 1.1
 # spine over the page's typical width, median: 0.46 scanned, 0.71 with the glyph estimate alone, 0.84 with this;
 # 2013 0.96 / 1.01, no over-stretch; on the images the last glyphs at the spine got their width back)
 DEWARP_METHOD = dict(method="both", k_min=.5)
+HAND_ON_PRINT = 2         # px: a hand this close to print (or on it) is reported (sv600.hand)
 TAB_GREY = 230            # layout.tabs: below this (after view) is the tab's ground; its glyphs are white
 
 
@@ -67,9 +69,18 @@ def is_spread(gray, sp, prior="spread"):
     return prior == "spread"
 
 
+def _side(img, part, s=1.0, white=255):
+    """The scan's columns of part: a slice of the spread, or the page of an SV600 spread straightened between its
+    edges (sv600.rectify; the ground beyond the page comes out white)."""
+    if part.get("sv600"):
+        from .sv600 import rectify
+        return rectify(img, part["sv600"], s, border=white)
+    return img[:, round(part["x0"] * s):round(part["x1"] * s)]
+
+
 def _half(gray, part):
     """The half of the scan for part, straightened (as analysed)."""
-    img = gray[:, part["x0"]:part["x1"]]
+    img = _side(gray, part)
     if part["angle"] or part.get("shear"):
         img, _ = straighten(img, part["angle"], part.get("shear", 0.0))
     return img
@@ -134,6 +145,40 @@ def analyse(gray, split="auto", prior="spread", dewarp="auto", side=None, deskew
     return dict(w=W, h=H, spread=bool(sp), split=sp.to_dict() if sp else None, parts=parts)
 
 
+def analyse_sv600(im, dewarp="auto", margin=.03):
+    """An SV600 spread (sv600.is_sv600; im grey or colour, as shown): each page straightened between its edges
+    (sv600.geometry), then analysed as a page cut out of a spread (analyse with side L / R). The part carries the
+    straightening (sv600, with "press" when a finger bent the rows beside it: sv600.press) and, on a colour scan,
+    the hand: dict(px, clearance) (clearance: px between the hand and
+    the nearest print, 0 when on it) or None. None when the two pages are not found."""
+    from . import sv600
+    g = sv600.geometry(im)
+    if g is None:
+        return None
+    gray = im if im.ndim == 2 else cv2.cvtColor(im, cv2.COLOR_BGR2GRAY)
+    parts = []
+    for side in "LR":
+        hand = None
+        if im.ndim == 3:
+            m, c = sv600.hand(sv600.rectify(im, g[side], border=255))
+            if m is not None:
+                hand = dict(px=int(m.sum()), clearance=round(min(c, 1e6), 1))
+                # the rows beside a pressing finger bend: put back (sv600.press) before the page is analysed, so
+                # the straightening, the curl and the placing all see the rows level
+                page = sv600.rectify(gray, g[side], border=255)
+                page[m] = 255
+                f = sv600.press(page, m)
+                if f:
+                    g[side]["press"] = f
+        a = analyse(sv600.rectify(gray, g[side], border=255), side=side, dewarp=dewarp, margin=margin)
+        p = a["parts"][0]
+        p["sv600"] = g[side]
+        p["hand"] = hand
+        parts.append(p)
+    H, W = gray.shape
+    return dict(w=W, h=H, spread=True, split=None, sv600=True, parts=parts)
+
+
 def choose_size(papers_mm, size="auto"):
     """papers_mm: [(w, h)] of the trimmed pages. Returns (name, (w, h) mm, scale): auto = the smallest standard
     size the median page fits in at 1:1 (scale 1, or < 1 for a page larger than A3); a named size = that size and
@@ -153,17 +198,31 @@ def choose_size(papers_mm, size="auto"):
     return name, (sw, sh), float(min(sw / pw, sh / ph))
 
 
+def overhead_size(papers_mm):
+    """--size auto for a book scanned from above: the A size (OVERHEAD_SIZES) nearest the median page's height, on a
+    log scale. The book is held above the scanner's base, nearer the camera by a few cm, so its size is known only
+    roughly (2023, a B6 book: pages measured 205-216 mm at the base's 600 dpi, 1.13-1.19 times its 182 mm); A sizes
+    lie a factor 1.41 apart, so the nearest one is clear. A and B sizes share one aspect, and the curled page's width
+    is foreshortened, so the shape does not tell A from B: a B book is put on the A size nearest it (B6 on A5)."""
+    pw, ph = np.median(np.array(papers_mm, float), axis=0)
+    k = 0 if pw > ph else 1
+    return min(OVERHEAD_SIZES, key=lambda n: abs(np.log(ph / SIZES[n][k])))
+
+
 def plan(analyses, dpis, size="auto", dpi_cap=400, binding="left"):
     """analyses: [analyse(...)] per scan; dpis: the scan resolution of each. Returns (pages, info) where pages is
     the output in reading order: dict(scan (0-based), part (index into parts), r (output px per scan px),
     pos (x, y) of the paper's top-left in output px, canvas (w, h) px, page_pt (w, h)); info: size name, mm, dpi,
-    and the scans whose split is out of line with its neighbours (to look at; nothing moves automatically)."""
+    and the scans whose split is out of line with its neighbours (to look at; nothing moves automatically);
+    overhead: scans taken as SV600 spreads; hand_check: output pages where a hand lies on the print."""
     parts = [(i, k, p) for i, a in enumerate(analyses) for k, p in enumerate(a["parts"])]
     paper = [((p["box"][2] - p["box"][0]) / dpis[i] * MM, (p["box"][3] - p["box"][1]) / dpis[i] * MM)
              for i, _, p in parts]
     # the paper size is chosen on the pages as scanned: dewarp widens the spine side (test book 2013: A5 became B5)
     scanned = [(p.get("paper", (p["box"][2] - p["box"][0], 0))[0] / dpis[i] * MM, paper[j][1])
                for j, (i, _, p) in enumerate(parts)]
+    if size == "auto" and scanned and sum(bool(p.get("sv600")) for _, _, p in parts) * 2 > len(parts):
+        size = overhead_size(scanned)
     name, (sw, sh), f = choose_size(scanned, size)
     out_dpi = float(min(dpi_cap, np.median(dpis) * f))
     cw, ch = round(sw / MM * out_dpi), round(sh / MM * out_dpi)
@@ -241,7 +300,10 @@ def plan(analyses, dpis, size="auto", dpi_cap=400, binding="left"):
     odd = [spreads[k][0] for k in consistent([s[1] for s in spreads], [s[2] for s in spreads])] if len(spreads) >= 4 else []
     info = dict(size=name, mm=[round(sw, 1), round(sh, 1)], dpi=round(out_dpi), scale=round(f, 3),
                 spreads=sum(a["spread"] for a in analyses), split_check=[i + 1 for i in odd],
-                dewarped=sum(1 for _, _, p in parts if p.get("dewarp")))
+                dewarped=sum(1 for _, _, p in parts if p.get("dewarp")),
+                overhead=sum(1 for a in analyses if a.get("sv600")),
+                hand_check=[j + 1 for j, q in enumerate(pages)
+                            if (analyses[q["scan"]]["parts"][q["part"]].get("hand") or {}).get("clearance", 1e9) <= HAND_ON_PRINT])
     return pages, info
 
 
@@ -309,8 +371,7 @@ def cut(img, part, s=1.0, white=255, base=None):
     the half, straightened, dewarped (if analysed so), trimmed to the paper. Grey or colour.
     base: the grey scan as analysed, needed for a dewarped part (the curl is measured again on it, so the tables
     are the analysed ones; they are not carried between processes: 2 MB a page)."""
-    x0, x1 = round(part["x0"] * s), round(part["x1"] * s)
-    half = img[:, x0:x1]
+    half = _side(img, part, s, white)
     if part["angle"] or part.get("shear"):
         half, _ = straighten(half, part["angle"], part.get("shear", 0.0), white)
     if part.get("dewarp"):
@@ -830,7 +891,7 @@ def clear_edges(view_img, part, s=1.0):
 def page_map(part, page, src_w, src_h):
     """The affine (a, b, c, d, e, f) from a point of the scan (as analysed) to the output page:
     x' = a x + b y + c, y' = d x + e y + f. Only for parts without dewarp (a dewarped page has no affine map)."""
-    if part.get("dewarp"):
+    if part.get("dewarp") or part.get("sv600"):
         raise ValueError("a dewarped page has no affine map")
     w = part["x1"] - part["x0"]
     M = straighten_matrix(w, src_h, part["angle"], part.get("shear", 0.0)).copy()

@@ -89,5 +89,6 @@
   "{0} failed (exit {1}). See the \"Refolio\" output.": "{0} が失敗しました（終了コード {1}）。出力の「Refolio」を見てください。",
   "{0} made before were skipped.": "変換済みの {0} 件は飛ばしました。",
   "{0} of the {1} PDFs have been made already.": "{1} 件のうち {0} 件は変換済みです。",
-  "{0} pages": "{0} 頁"
+  "{0} pages": "{0} 頁",
+  "Refolio: updating to {0}": "Refolio: {0} に更新しています"
 }

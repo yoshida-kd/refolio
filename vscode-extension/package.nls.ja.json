@@ -10,7 +10,7 @@
   "command.openResult.title": "結果を開く",
   "config.command": "実行する `refolio` コマンド。空なら、拡張機能が（uv で）用意した環境、それも無ければ PATH の `refolio`。",
   "config.installFrom": "「セットアップ」が `refolio==<この版>` の代わりに入れるもの（pip の指定、または開発用のチェックアウトなら `-e <フォルダ>`）。",
-  "config.compact": "PDF を小さくします。灰色の頁を JPEG ではなく4段の濃さで書き、大きさはおよそ3分の1になります。画面では字は同じに見えます。色のある頁と、写真のようななめらかな灰色のある頁は JPEG のままです。",
+  "config.compact": "PDF を小さくします（既定でオン）。灰色の頁を JPEG ではなく4段の濃さで書き、大きさはおよそ3分の1になります。画面では字は同じに見えます。色のある頁と、写真のようななめらかな灰色のある頁は JPEG のままです。",
   "config.quality": "綺麗な PDF の頁の JPEG の画質（既定 80）。",
   "customEditor.pdf": "Refolio の PDF ビューア",
   "config.superResolution": "300dpi 未満でスキャンした灰色の頁に超解像（Real-ESRGAN、お使いの GPU で動く）を使います。字が 1 字も変わらないとき（字形の番人）だけ使い、そうでなければスキャンのままにします。",
@@ -23,5 +23,6 @@
   "command.toggleCompact.title": "小さい PDF のオン・オフを切り替える",
   "command.setQuality.title": "画質を決める",
   "config.outputFolder": "綺麗な PDF を置く場所。空なら元の PDF と同じフォルダ。`out` のような名前なら、元の PDF の隣のそのフォルダ（なければ作ります）。絶対パスならそのフォルダで、フォルダをまとめて変換するときはサブフォルダの形もそのまま写します。Refolio のサイドバーから変えるのが簡単です。",
-  "config.outputName": "綺麗な PDF の名前。`{name}` が元の PDF の名前に置き換わり、`.pdf` が付きます。`{name}_refolio` なら `book.pdf` → `book_refolio.pdf`。Refolio のサイドバーから変えるのが簡単です。"
+  "config.outputName": "綺麗な PDF の名前。`{name}` が元の PDF の名前に置き換わり、`.pdf` が付きます。`{name}_refolio` なら `book.pdf` → `book_refolio.pdf`。Refolio のサイドバーから変えるのが簡単です。",
+  "config.paperSize": "作る PDF の用紙サイズ。`auto` は頁が原寸で収まるいちばん小さい定型。上からスキャンした本（ScanSnap SV600）は本当の大きさがスキャンからわからないので、いちばん近い A 判にします。サイズを選ぶと、頁をそれに合わせて拡大・縮小します。"
 }

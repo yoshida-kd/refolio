@@ -2,6 +2,7 @@
 plurals ({n|# page|# pages}) become {n}. tests/test_i18n.py checks this table against the code."""
 
 MESSAGES = {
+    "the Real-ESRGAN model {model} is not in {dir}": "Real-ESRGAN のモデル {model} が {dir} にありません",
     "error: {message}": "エラー: {message}",
     "no such file: {path}": "ファイルがありません: {path}",
     "cannot read the image {path}": "画像を読めません: {path}",
@@ -29,6 +30,8 @@ MESSAGES = {
     "{s|# spread|# spreads} split; paper {size} ({w} x {h} mm), {dpi} dpi": "見開き {s} を分割。用紙 {size}（{w} x {h} mm）、{dpi} dpi",
     "page curl flattened on {n|# page|# pages}": "{n} 頁で反りを直しました",
     "check the split of scans {pages}: out of line with their neighbours": "スキャン {pages} の分割位置は前後と揃っていません。確かめてください",
+    "{n|# spread|# spreads} scanned from above: pages straightened between their edges": "上から撮った見開き {n}: 頁の上下の縁に沿ってまっすぐにしました",
+    "check pages {pages}: a hand lies on the print (left as scanned)": "{pages} 頁を確かめてください: 手が文字にかかっています（そこはスキャンのままです）",
     "Downloading the super-resolution engine: {url}": "超解像のエンジンを取ってきています: {url}",
     "the download does not match its checksum ({got}); nothing was installed": "取ってきたものが確かめの値と合いません（{got}）。何も入れていません",
     "the download does not hold {name}": "取ってきたものに {name} がありません",

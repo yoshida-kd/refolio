@@ -10,7 +10,7 @@
   "command.openResult.title": "Open the result",
   "config.command": "The `refolio` command to run. Empty: the environment the extension sets up (with uv), else `refolio` on PATH.",
   "config.installFrom": "What Set up installs instead of `refolio==<this version>` (a pip requirement, or `-e <folder>` for a development checkout).",
-  "config.compact": "A smaller PDF: grey pages are written in 4 tones instead of JPEG, about a third of the size; the text looks the same on screen. Pages with colour, and grey pages with smooth grey areas such as photographs, stay JPEG.",
+  "config.compact": "A smaller PDF (on by default): grey pages are written in 4 tones instead of JPEG, about a third of the size; the text looks the same on screen. Pages with colour, and grey pages with smooth grey areas such as photographs, stay JPEG.",
   "config.quality": "JPEG quality of the pages in the clean PDF (default 80).",
   "customEditor.pdf": "Refolio PDF viewer",
   "config.superResolution": "Super-resolution (Real-ESRGAN, on your GPU) for grey pages scanned below 300 dpi. A page is used only if every glyph is unchanged (the glyph guard); otherwise the scan stays.",
@@ -23,5 +23,6 @@
   "command.toggleCompact.title": "Turn the smaller PDF on or off",
   "command.setQuality.title": "Set the image quality",
   "config.outputFolder": "Where a clean PDF goes. Empty: beside the scan. A name such as `out`: a folder of that name beside the scan (made when needed). An absolute path: that folder; for a folder of scans, the subfolders are kept under it. Easiest to change from the Refolio sidebar.",
-  "config.outputName": "The name of a clean PDF; `{name}` is the name of the scan, and `.pdf` is added: `{name}_refolio` makes `book.pdf` → `book_refolio.pdf`. Easiest to change from the Refolio sidebar."
+  "config.outputName": "The name of a clean PDF; `{name}` is the name of the scan, and `.pdf` is added: `{name}_refolio` makes `book.pdf` → `book_refolio.pdf`. Easiest to change from the Refolio sidebar.",
+  "config.paperSize": "Paper size of the made PDF. `auto`: the smallest standard size the pages fit in at their own size; a book scanned from above (ScanSnap SV600) goes on the nearest A size, since its true size is not known from the scan. A named size enlarges or reduces the pages to fit it."
 }

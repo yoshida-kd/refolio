@@ -46,6 +46,10 @@ export interface LayoutInfo {
     split_check: number[];
     /** pages whose curl near the spine was flattened */
     dewarped: number;
+    /** how many scans were taken from above (SV600): pages straightened between their edges, hands made white */
+    overhead: number;
+    /** output pages (1-based) where a hand lies on the print: left as scanned, worth a look */
+    hand_check: number[];
 }
 
 export interface SrStats {

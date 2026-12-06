@@ -19,7 +19,7 @@ import numpy as np
 
 from . import config, paths
 from .i18n import t
-from .illum import flatten
+from .illum import background, flatten
 from .metrics import char_height
 
 EXE = "realesrgan-ncnn-vulkan" + (".exe" if os.name == "nt" else "")
@@ -101,6 +101,9 @@ def probe():
         models = os.path.join(os.path.dirname(exe), "models")
         if os.path.isdir(models):
             cmd += ["-m", models]
+            # a model the engine does not have gave a black image, not an error (2026-12-05)
+            if not any(f.startswith(model) and f.endswith(".param") for f in os.listdir(models)):
+                raise RuntimeError(t("the Real-ESRGAN model {model} is not in {dir}", model=model, dir=models))
         try:
             r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120)
         except (OSError, subprocess.TimeoutExpired) as e:
@@ -123,9 +126,29 @@ def upscale(gray, scale=4, model="realesrgan-x4plus"):
         models = os.path.join(os.path.dirname(exe), "models")
         if os.path.isdir(models):
             cmd += ["-m", models]
+            # a model the engine does not have gave a black image, not an error (2026-12-05)
+            if not any(f.startswith(model) and f.endswith(".param") for f in os.listdir(models)):
+                raise RuntimeError(t("the Real-ESRGAN model {model} is not in {dir}", model=model, dir=models))
         subprocess.run(cmd, check=True, capture_output=True)
         out = cv2.imread(b, cv2.IMREAD_GRAYSCALE)
     return out
+
+
+def upscale_shaded(gray, scale=4, model="realesrgan-x4plus", lo=150, hi=180):
+    """upscale for a page with a binding shadow: the model sees the page flattened (illum.background's gain, so grain
+    in the shadow is not taken for detail), its result is put back under the same gain, and where the scan's paper is
+    darker than `hi` it gives way to a plain cubic resize, all of it below `lo`. METI 2009, 30 pages with the darkest
+    spine (2026-12-05): flattened x4 read easiest to the user and to Gemini (3.80 vs 3.50), but all 21 lines Gemini
+    misread on it (小 as 長, 高 as 大) sat on paper darker than 170, right at the spine; there the scan is kept."""
+    bg = background(gray).astype(np.float32)
+    gain = 245 / np.maximum(bg, 40)
+    u = upscale(np.clip(gray * gain, 0, 255).astype(np.uint8), scale, model).astype(np.float32)
+    size = (u.shape[1], u.shape[0])
+    bg = cv2.resize(bg, size, interpolation=cv2.INTER_LINEAR)
+    u /= 245 / np.maximum(bg, 40)
+    w = np.clip((bg - lo) / (hi - lo), 0, 1)
+    base = cv2.resize(gray, size, interpolation=cv2.INTER_CUBIC).astype(np.float32)
+    return np.clip(base * (1 - w) + u * w, 0, 255).round().astype(np.uint8)
 
 
 def glyph_guard(orig, processed, min_score=.85, tol=1, scale=2, dark=100):

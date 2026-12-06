@@ -17,7 +17,7 @@ let ctx: vscode.ExtensionContext | undefined;
 
 export function init(context: vscode.ExtensionContext): void {
     ctx = context;
-    exposeOnPath();
+    ctx.environmentVariableCollection.clear();         // put back by exposeOnPath once the version is checked
 }
 
 function envDir(): string | undefined {
@@ -68,22 +68,34 @@ export function extensionVersion(): string {
     return String(p?.refolioCli ?? p?.version ?? '0.0.0');
 }
 
+function installFrom(): string {
+    return (vscode.workspace.getConfiguration('refolio').get<string>('installFrom', '') || '').trim();
+}
+
+/** True when refolio.installFrom replaces the pinned version (then any version in the environment is accepted). */
+export function customInstall(): boolean {
+    return !!installFrom();
+}
+
 function requirement(): string[] {
-    const from = (vscode.workspace.getConfiguration('refolio').get<string>('installFrom', '') || '').trim();
+    const from = installFrom();
     if (from) {
         return from.startsWith('-e ') ? ['-e', from.slice(3).trim()] : [from];
     }
     return [`refolio==${extensionVersion()}`];
 }
 
-function exposeOnPath(): void {
+/** Put the environment's bin folder on the terminals' PATH, only when `ok` (its refolio is the version this
+ * extension needs): an environment left from an older extension put an old refolio first on PATH, and agents in the
+ * terminal ran it (0.1.2b1 had no `refolio text`; priorwork2026, 2026-12-05). */
+export function exposeOnPath(ok: boolean): void {
     const env = envDir();
     if (!ctx || !env) {
         return;
     }
     const col = ctx.environmentVariableCollection;
     col.clear();
-    if (fs.existsSync(envRefolio()!)) {
+    if (ok && fs.existsSync(envRefolio()!)) {
         col.prepend('PATH', binDir(env) + path.delimiter);
         col.description = vscode.l10n.t('Adds Refolio\'s `refolio` command to the terminal.');
     }
@@ -134,5 +146,21 @@ export async function setup(out: vscode.OutputChannel): Promise<void> {
         progress.report({ message: vscode.l10n.t('super-resolution engine (Real-ESRGAN)') });
         await step(out, envRefolio()!, ['setup', '--sr'], token);
     });
-    exposeOnPath();
+}
+
+/** Bring the environment's refolio to the version this extension needs, after the extension was updated (the
+ * environment stays from the first set up: it kept 0.1.2b1 under the extension 0.1.6). Only the package. */
+export async function update(out: vscode.OutputChannel): Promise<void> {
+    const env = envDir();
+    if (!env) {
+        throw new Error('not initialised');
+    }
+    const uv = uvPath();
+    await vscode.window.withProgress({
+        location: vscode.ProgressLocation.Notification,
+        title: vscode.l10n.t('Refolio: updating to {0}', extensionVersion()),
+        cancellable: true,
+    }, async (_progress, token) => {
+        await step(out, uv, ['pip', 'install', '--python', envPython(env), ...requirement()], token);
+    });
 }

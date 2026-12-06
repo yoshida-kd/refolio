@@ -93,8 +93,8 @@ def _parser():
         return sub.add_parser(name, parents=[common])
     a = cmd("make"); a.add_argument("src"); a.add_argument("dst")
     a.add_argument("--quality", type=int, default=80, help="JPEG quality of the pages (default 80)")
-    a.add_argument("--compact", action="store_true",
-                   help="smaller PDF: grey pages in 4 tones instead of JPEG (about a third of the size)")
+    a.add_argument("--compact", nargs="?", const="on", default="on", choices=["on", "off"],
+                   help="smaller PDF: grey pages in 4 tones instead of JPEG (about a third of the size). on (default), off")
     a.add_argument("--workers", type=int, help="processes (default: half the CPUs)")
     a.add_argument("--ocr", choices=["auto", "on", "off"], default="auto",
                    help="invisible text layer (NDLOCR-Lite). auto: when it is installed")
@@ -114,6 +114,9 @@ def _parser():
     a.add_argument("--dpi", type=int, default=400, help="highest output resolution (default 400)")
     a.add_argument("--dewarp", choices=["auto", "on", "off"], default="auto",
                    help="flatten page curl near the spine (pages of a spread). auto: where the curl is visible")
+    a.add_argument("--overhead", choices=["auto", "on", "off"], default="auto",
+                   help="spreads scanned from above on a black ground (ScanSnap SV600): each page straightened between "
+                        "its curved edges, hands holding the pages made white. auto: spreads with a black ground")
     a.add_argument("--binding", choices=["left", "right"], default="left",
                    help="left: the left page of a spread comes first (horizontal text); right: vertical text")
     a = cmd("setup"); a.add_argument("--ocr", action="store_true", help="install the text recognition (NDLOCR-Lite)")
@@ -216,7 +219,7 @@ def _run(args, out):
                         ocr_device=args.ocr_device, sr=use_sr, sr_below=args.sr_below, sr_target=args.sr_target,
                         stats=stats, progress=lambda d, total, stage: out.progress(d, total, stage=stage),
                         layout=args.layout == "on", split=args.split, size=args.size, dpi=args.dpi, binding=args.binding,
-                        dewarp=args.dewarp, compact=args.compact)
+                        dewarp=args.dewarp, compact=args.compact == "on", overhead=args.overhead)
         srs = stats.get("sr")
         lay = stats.get("layout")
         text = t("Wrote {path} ({n|# page|# pages})", path=args.dst, n=n)
@@ -225,6 +228,12 @@ def _run(args, out):
                               s=lay["spreads"], size=lay["size"].upper(), w=lay["mm"][0], h=lay["mm"][1], dpi=lay["dpi"])
             if lay["dewarped"]:
                 text += "\n" + t("page curl flattened on {n|# page|# pages}", n=lay["dewarped"])
+            if lay["overhead"]:
+                text += "\n" + t("{n|# spread|# spreads} scanned from above: pages straightened between their edges",
+                                  n=lay["overhead"])
+            if lay["hand_check"]:
+                text += "\n" + t("check pages {pages}: a hand lies on the print (left as scanned)",
+                                  pages=", ".join(map(str, lay["hand_check"])))
             if lay["split_check"]:
                 text += "\n" + t("check the split of scans {pages}: out of line with their neighbours",
                                   pages=", ".join(map(str, lay["split_check"])))
