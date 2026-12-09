@@ -24,28 +24,46 @@ body {
 #bar.busy #label::after {
   content: ' …'; opacity: .7;
 }
-#view { flex: 1 1 auto; overflow: auto; padding: 10px 0 24px; }
+/* scrollbar-gutter: 縦のスクロールバーが出ても幅が変わらないように（幅に合わせたページが横にはみ出さない） */
+#view { flex: 1 1 auto; overflow: auto; padding: 10px 0 24px; scrollbar-gutter: stable; }
 #pages-host { display: flex; flex-direction: column; align-items: center; gap: 10px; }
 /* ページは常に白地で出す（暗いテーマでも紙は紙） */
 #pages-host .page {
   position: relative; flex: none;
+  /* 画面外のページは描画の手間（文字の層のレイアウトなど）を省く。箱の大きさは決めてあるので、
+     スクロールの長さは変わらない。ページ内検索は省いた中も探す */
+  content-visibility: auto;
   background: #fff; box-shadow: 0 1px 6px rgba(0,0,0,.35);
 }
 #pages-host canvas { display: block; }
-/* 文字の層（pdf.js の text layer。pdf_viewer.css の必要なところだけ）。
-   文字は透明で、選択したところだけ色が付く */
+/* 文字の層（pdf.js 6.4 の text layer。pdf_viewer.css の必要なところだけ、入れ子なしの CSS に）。
+   文字は透明で、選択したところだけ色が付く。--total-scale-factor は preview.js が層ごとに置く */
 .textLayer {
-  position: absolute; inset: 0; overflow: hidden; line-height: 1;
-  text-align: initial; opacity: 1; text-size-adjust: none; forced-color-adjust: none;
+  position: absolute; inset: 0; overflow: clip; line-height: 1; opacity: 1;
+  letter-spacing: normal; word-spacing: normal;
+  text-align: initial; text-size-adjust: none; forced-color-adjust: none;
   transform-origin: 0 0; z-index: 1;
+  --min-font-size: 1;
+  --text-scale-factor: calc(var(--total-scale-factor) * var(--min-font-size));
+  --min-font-size-inv: calc(1 / var(--min-font-size));
 }
 .textLayer span, .textLayer br {
   color: transparent; position: absolute; white-space: pre;
-  cursor: text; transform-origin: 0% 0%;
+  cursor: text; transform-origin: 0% 0%; user-select: text;
 }
-.textLayer .markedContent { top: 0; height: 0; }
-.textLayer ::selection { background: rgba(0, 100, 255, .3); }
-.textLayer .endOfContent { display: block; position: absolute; inset: 100% 0 0; z-index: -1; cursor: default; user-select: none; }
+.textLayer > :not(.markedContent), .textLayer .markedContent span:not(.markedContent) {
+  z-index: 1;
+  --font-height: 0;
+  font-size: calc(var(--text-scale-factor) * var(--font-height));
+  --scale-x: 1;
+  --rotate: 0deg;
+  transform: rotate(var(--rotate)) scaleX(var(--scale-x)) scale(var(--min-font-size-inv));
+}
+.textLayer .markedContent { display: contents; }
+.textLayer span[role="img"] { user-select: none; cursor: default; }
+.textLayer ::selection { background: rgba(0, 100, 255, .3); color: transparent; }
+.textLayer .endOfContent { display: block; position: absolute; inset: 100% 0 0; z-index: 0; cursor: default; user-select: none; }
+.textLayer.selecting .endOfContent { top: 0; }
 /* リンクの層（文字の層より上） */
 .linkLayer { position: absolute; inset: 0; z-index: 2; pointer-events: none; }
 .linkLayer a { position: absolute; pointer-events: auto; cursor: pointer; }

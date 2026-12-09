@@ -10,12 +10,19 @@ import numpy as np
 from .illum import flatten, background
 
 
-def char_height(m):
+def components(m):
+    """(n, stats, centroids) of the 8-connected components of a boolean mask: the callers that measure the same mask
+    (dewarp: char_height, text_lines, _spine_ruby, the stretch) take it once as `cc`."""
+    n, _, st, cen = cv2.connectedComponentsWithStats(m.astype(np.uint8), connectivity=8)
+    return n, st, cen
+
+
+def char_height(m, cc=None):
     """Typical glyph height of a boolean ink mask (0 if none). A kanji is several components (radicals, strokes),
     so the strokes are first closed together with a kernel of half the median component size, then the median
-    height of the merged components that are at least that size is taken."""
+    height of the merged components that are at least that size is taken. cc: components(m), when known."""
     u = m.astype(np.uint8)
-    n, _, st, _ = cv2.connectedComponentsWithStats(u, connectivity=8)
+    n, st, _ = cc or components(m)
     hs = st[1:, 3][(st[1:, 4] >= 6) & (st[1:, 3] >= 4)]
     if not len(hs):
         return 0.0
@@ -63,11 +70,11 @@ def shadow(gray, side):
     return float(1 - p.min() / paper), float(k / len(p))
 
 
-def text_lines(m, ch, spine=None, near=0):
+def text_lines(m, ch, spine=None, near=0, cc=None):
     """Group glyph components of a boolean mask into horizontal text lines: list of arrays (x_center, y_bottom, w, h).
     spine ("left" / "right"): also take the spine-most glyph joined to its furigana (_spine_ruby), within `near`
-    pixels of that edge; the arrays then have a 5th column, 1 for such a glyph."""
-    n, _, st, cen = cv2.connectedComponentsWithStats(m.astype(np.uint8), connectivity=8)
+    pixels of that edge; the arrays then have a 5th column, 1 for such a glyph. cc: components(m), when known."""
+    n, st, cen = cc = cc or components(m)
     comps = [(cen[i][0], st[i, 1] + st[i, 3], st[i, 2], st[i, 3]) for i in range(1, n)
              if .5 * ch <= st[i, 3] <= 1.6 * ch and st[i, 2] <= 2 * ch]
     comps.sort()
@@ -86,19 +93,19 @@ def text_lines(m, ch, spine=None, near=0):
     if spine in ("left", "right"):
         # a name of 3 glyphs plus its joined last one makes 4: lines of 3 may still grow
         grown = _spine_ruby([np.c_[np.array(L, float), np.zeros(len(L))] for L in lines if len(L) >= 3],
-                            [c for L in lines if len(L) < 3 for c in L], m, ch, spine, near)
+                            [c for L in lines if len(L) < 3 for c in L], m, ch, spine, near, cc)
         return [L for L in grown if len(L) >= 4]
     return [np.array(L, float) for L in lines if len(L) >= 4]
 
 
-def _spine_ruby(lines, loose, m, ch, spine, near):
+def _spine_ruby(lines, loose, m, ch, spine, near, cc=None):
     """The spine-most glyph of a line, joined to the furigana under it, is one component 1.2-2 glyphs tall whose
     bottom is the furigana's: it fits no line by its bottom and was left out, and the dewarp left that last glyph low
     or high where the curl is (METI 2010 58_L 博, 74_L 紀, 66_L 幸; 2026-12-05). Such a component, within `near` of
     the spine and just beyond a line's spine end with its top level with that end glyph's top, is added to the line
     with the line's glyph height (its bottom set from its top). Only there: anywhere in a page a tall component taken
     this way tore rows (2010 232_R 上席総括審査官)."""
-    n, _, st, cen = cv2.connectedComponentsWithStats(m.astype(np.uint8), connectivity=8)
+    n, st, cen = cc or components(m)
     W = m.shape[1]
     tall = [(cen[i][0], st[i, 1] + st[i, 3], st[i, 2], st[i, 3]) for i in range(1, n)
             if 1.2 * ch < st[i, 3] <= 2 * ch and st[i, 2] <= 2 * ch]

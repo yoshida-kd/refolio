@@ -8,6 +8,9 @@ MESSAGES = {
     "cannot read the image {path}": "画像を読めません: {path}",
     "{path} does not say its resolution (give --src-dpi)": "{path} に解像度が書かれていません（--src-dpi で指定してください）",
     "Wrote {path} ({n|# page|# pages})": "{path} を書きました（{n} 頁）",
+    "grain smoothed on the GPU ({name})": "ざらつきは GPU（{name}）で均しました",
+    "no GPU to use (install it with `pip install refolio[gpu]`; a GPU driver with Vulkan, Metal or DX12 is needed)":
+        "使える GPU がありません（`pip install refolio[gpu]` で入れます。Vulkan・Metal・DX12 のどれかに対応した GPU のドライバーが要ります）",
     "{name}: {n|# page|# pages}, {s} s": "{name}: {n} 頁、{s} 秒",
     "{name}: failed: {error}": "{name}: 失敗 {error}",
     "Not used: the shape changed in {bad} of {n} glyphs (worst agreement {worst}): {where}":

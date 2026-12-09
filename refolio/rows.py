@@ -25,6 +25,7 @@ import os
 import cv2
 import numpy as np
 
+from .paths import default_workers
 from .illum import flatten
 from .metrics import char_height
 
@@ -45,10 +46,10 @@ def page_rows(gray):
     rules, counted from the left), box [x0, y0, x1, y1], baseline [a, b, c] (y = a x^2 + b x + c), glyphs [[x0, y0, x1, y1]]
     left to right; in the image's pixels, top to bottom."""
     m = flatten(gray) < 150
-    ch = char_height(m)
+    n, lab, st, cen = cv2.connectedComponentsWithStats(m.astype(np.uint8), connectivity=8)
+    ch = char_height(m, (n, st, cen))
     if not ch:
         return 0, []
-    n, lab, st, _ = cv2.connectedComponentsWithStats(m.astype(np.uint8), connectivity=8)
     comps, parts, stacks = [], [], []
     for i in range(1, n):
         x, y, w, h = (int(v) for v in st[i, :4])
@@ -295,7 +296,7 @@ def main(argv=None):
         with open(map_csv, newline="", encoding="utf-8") as fh:
             images = [os.path.join(os.path.dirname(map_csv), r["name"]) for r in csv.DictReader(fh)]
     os.makedirs(out, exist_ok=True)
-    with ProcessPoolExecutor(max(1, (os.cpu_count() or 2) // 2)) as ex:
+    with ProcessPoolExecutor(default_workers()) as ex:
         for f, d in zip(images, ex.map(page_json, images, [map_csv] * len(images))):
             with open(os.path.join(out, os.path.splitext(os.path.basename(f))[0] + ".json"), "w",
                       encoding="utf-8") as fh:

@@ -77,12 +77,28 @@ export function customInstall(): boolean {
     return !!installFrom();
 }
 
-function requirement(): string[] {
+function requirement(gpu = true): string[] {
     const from = installFrom();
     if (from) {
         return from.startsWith('-e ') ? ['-e', from.slice(3).trim()] : [from];
     }
-    return [`refolio==${extensionVersion()}`];
+    // [gpu]: wgpu, for the grain smoothing on the GPU (make --gpu auto); a machine without a GPU stays on the CPU
+    return [`refolio${gpu ? '[gpu]' : ''}==${extensionVersion()}`];
+}
+
+/** Install refolio with its GPU part, or without it when that cannot be installed (wgpu has no wheel for the
+ * platform, e.g. Linux before glibc 2.28): everything still runs, on the CPU. */
+async function installRefolio(out: vscode.OutputChannel, uv: string, env: string,
+    token: vscode.CancellationToken): Promise<void> {
+    try {
+        await step(out, uv, ['pip', 'install', '--python', envPython(env), ...requirement()], token);
+    } catch (e) {
+        if (token.isCancellationRequested || installFrom()) {
+            throw e;
+        }
+        out.appendLine(vscode.l10n.t('The GPU part could not be installed: Refolio will run on the CPU.'));
+        await step(out, uv, ['pip', 'install', '--python', envPython(env), ...requirement(false)], token);
+    }
 }
 
 /** Put the environment's bin folder on the terminals' PATH, only when `ok` (its refolio is the version this
@@ -139,7 +155,7 @@ export async function setup(out: vscode.OutputChannel): Promise<void> {
         progress.report({ message: vscode.l10n.t('Python {0}', PYTHON) });
         await step(out, uv, ['venv', env, '--python', PYTHON, '--python-preference', 'only-managed', '--allow-existing'], token);
         progress.report({ message: requirement().join(' ') });
-        await step(out, uv, ['pip', 'install', '--python', envPython(env), ...requirement()], token);
+        await installRefolio(out, uv, env, token);
         // the text recognition (NDLOCR-Lite, about 0.5 GB) is not installed here: it is off by default and
         // installed when the text layer is turned on (extension.ts setupOcr)
         // super-resolution is on by default; a machine without Vulkan simply leaves pages as scanned
@@ -161,6 +177,6 @@ export async function update(out: vscode.OutputChannel): Promise<void> {
         title: vscode.l10n.t('Refolio: updating to {0}', extensionVersion()),
         cancellable: true,
     }, async (_progress, token) => {
-        await step(out, uv, ['pip', 'install', '--python', envPython(env), ...requirement()], token);
+        await installRefolio(out, uv, env, token);
     });
 }

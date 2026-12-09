@@ -95,3 +95,28 @@ def test_make_compact(tmp_path):
     assert filters == [["FlateDecode"], ["DCTDecode"], ["FlateDecode"]]   # grey in 4 tones, colour JPEG, 1 bit
     assert set(np.unique(pdfio.page_image(dst, 1, color=False))) <= {0, 85, 170, 255}
     assert pdfio.bilevel_pages(dst) == {3}
+
+
+def test_make_fast(tmp_path):
+    # --fast: the same pages (count, size, 1 bit kept), denoised without NLM; the grey page comes out close to the
+    # accurate one (only the grain on the paper differs)
+    src = str(tmp_path / "in.pdf")
+    _write(src)
+    out = {}
+    for fast in (False, True):
+        dst = str(tmp_path / f"out_{fast}.pdf")
+        assert book.process_pdf(src, dst, workers=1, layout=False, compact=False, fast=fast) == 3
+        assert pdfio.page_info(dst) == pdfio.page_info(src) and pdfio.bilevel_pages(dst) == {3}
+        out[fast] = pdfio.page_image(dst, 1, color=False).astype(int)
+    assert np.abs(out[True] - out[False]).mean() < 8
+
+
+def test_gpu_off_without_wgpu(monkeypatch):
+    # without wgpu (or a GPU) nothing changes: available() is None and clean runs OpenCV's NLM
+    from refolio import gpu, illum
+    monkeypatch.setattr(gpu, "_dev", False)
+    monkeypatch.setenv("REFOLIO_GPU", "1")
+    assert gpu.available() is None and not gpu.enabled()
+    g = (np.random.default_rng(0).random((60, 80)) * 255).astype(np.uint8)
+    assert np.array_equal(illum._nlm(g, 12, 5, 7), cv2.fastNlMeansDenoising(g, None, h=12, templateWindowSize=5,
+                                                                          searchWindowSize=7))

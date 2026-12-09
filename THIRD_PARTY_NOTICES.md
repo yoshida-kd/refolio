@@ -8,7 +8,10 @@ installs or downloads others when you ask for them. Each keeps its own license.
 | Software | Version | License | Where |
 |---|---|---|---|
 | [uv](https://github.com/astral-sh/uv) (Astral Software Inc.) | 0.12.18 | MIT or Apache-2.0 | `bin/uv`; license texts in `third_party/uv/` |
-| [PDF.js](https://github.com/mozilla/pdf.js) (Mozilla Foundation) | 4.0.379 | Apache-2.0 | `media/pdfjs/`; license text in `media/pdfjs/LICENSE` |
+| [PDF.js](https://github.com/mozilla/pdf.js) (Mozilla Foundation) | 6.4.299 | Apache-2.0 | `media/pdfjs/`; license text in `media/pdfjs/LICENSE` |
+| Adobe CMaps (with PDF.js) | | BSD-3-Clause | `media/pdfjs/cmaps/`; license text in `media/pdfjs/cmaps/LICENSE` |
+| Foxit standard fonts (with PDF.js) | | BSD-3-Clause | `media/pdfjs/standard_fonts/`; `LICENSE_FOXIT` there |
+| OpenJPEG, PDFium JBIG2, qcms as WebAssembly (with PDF.js) | | BSD-2-Clause, BSD-3-Clause, MIT (PDF.js glue Apache-2.0 / BSD-2 / MIT) | `media/pdfjs/wasm/`; `LICENSE_*` there |
 
 ## Installed from PyPI when Refolio is set up (`pip`/`uv`, not shipped)
 
@@ -18,6 +21,7 @@ installs or downloads others when you ask for them. Each keeps its own license.
 | [NumPy](https://numpy.org/) | BSD-3-Clause |
 | [opencv-python-headless](https://github.com/opencv/opencv-python) | Apache-2.0 (OpenCV); the wheel bundles third-party libraries under their own licenses (FFmpeg: LGPL-2.1) |
 | [pypdfium2](https://github.com/pypdfium2-team/pypdfium2) | Apache-2.0 or BSD-3-Clause; PDFium: BSD-3-Clause and others |
+| [wgpu-py](https://github.com/pygfx/wgpu-py) with wgpu-native (`refolio[gpu]`, the extension installs it) | BSD-2-Clause (wgpu-py, rendercanvas); MIT or Apache-2.0 (wgpu-native); cffi: MIT-0; pycparser: BSD-3-Clause |
 
 ## Downloaded only when you ask for them
 

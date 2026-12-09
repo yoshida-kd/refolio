@@ -28,13 +28,14 @@ def run(*args):
 def test_make(tmp_path):
     src, dst = str(tmp_path / "in.pdf"), str(tmp_path / "out.pdf")
     _write(src)
-    code, lines = run("make", src, dst, "--workers", "1", "--ocr", "off", "--sr", "off", "--layout", "off", "--json")
+    code, lines = run("make", src, dst, "--workers", "1", "--ocr", "off", "--sr", "off", "--layout", "off", "--gpu",
+                      "off", "--json")
     assert code == 0
     assert [(x["done"], x["total"]) for x in lines[:-1]] == [(1, 3), (2, 3), (3, 3)]
     r = lines[-1]
     assert r["event"] == "result" and r["pages"] == 3 and r["dst"] == dst and os.path.exists(dst)
-    assert set(r) == {"event", "src", "dst", "pages", "seconds", "ocr", "sr", "layout"}
-    assert r["ocr"] is False and r["sr"] is None and r["layout"] is None
+    assert set(r) == {"event", "src", "dst", "pages", "seconds", "ocr", "sr", "layout", "gpu"}
+    assert r["ocr"] is False and r["sr"] is None and r["layout"] is None and r["gpu"] is None
     assert {x["stage"] for x in lines[:-1]} == {"pages"}
 
 

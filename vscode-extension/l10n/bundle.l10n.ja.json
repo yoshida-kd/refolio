@@ -90,5 +90,22 @@
   "{0} made before were skipped.": "変換済みの {0} 件は飛ばしました。",
   "{0} of the {1} PDFs have been made already.": "{1} 件のうち {0} 件は変換済みです。",
   "{0} pages": "{0} 頁",
-  "Refolio: updating to {0}": "Refolio: {0} に更新しています"
+  "Refolio: updating to {0}": "Refolio: {0} に更新しています",
+  "Fit Page": "ページ全体",
+  "Fit Width": "幅に合わせる",
+  "Go to Page": "ページへ移動",
+  "Go to a section of the document": "PDF の節へ移動",
+  "Page {0}": "{0} ページ",
+  "Page {0} of {1}": "{0} / {1} ページ",
+  "Select Zoom Level": "倍率を選ぶ",
+  "The PDF is protected by a password. Enter it to open {0}.": "この PDF はパスワードで守られています。{0} を開くパスワードを入れてください。",
+  "This PDF has no bookmarks.": "この PDF にはしおりがありません。",
+  "This document has no page {0}.": "この PDF に {0} ページはありません。",
+  "Type a page number between 1 and {0}, or a page label": "1 から {0} までのページ番号か、ページの名前を入れてください",
+  "Wrong password. Enter the password of {0} again.": "パスワードが違います。{0} のパスワードをもう一度入れてください。",
+  "Refolio PDF page": "Refolio PDF のページ",
+  "Refolio PDF zoom": "Refolio PDF の倍率",
+  "Automatic": "自動",
+  "Speed first": "速さ優先",
+  "The GPU part could not be installed: Refolio will run on the CPU.": "GPU の部分は入れられませんでした。Refolio は CPU で動きます。"
 }

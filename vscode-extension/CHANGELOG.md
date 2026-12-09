@@ -1,5 +1,44 @@
 # Changelog
 
+## 0.2.0 — refolio 0.2.0
+
+- Page curl: a short line of 3-4 glyphs at the spine whose fit turned back between its glyphs (a kana paragraph with
+  few tall kanji) no longer bends the straight lines below it (METI 2009 40_L; 12 of 882 pages of three volumes change,
+  none worse). Pages whose curl is measured once now (`refolio layout`) move by a few pixels near the spine.
+- Faster on grey scans: they are cut, straightened and dewarped on one channel instead of three, and work done twice
+  per page is done once (the same pixels as before). Large books are limited by the memory's speed when many pages run
+  at once: per-pixel steps now run over strips of 64 rows (the same pixels). METI 2009 (306 pages, `refolio layout`,
+  20 processes): 351 s -> 180 s on the CPU, 133 s with the GPU.
+- `refolio layout --gpu auto|on|off` (as make), and the page curl is measured once per page (it was measured three times:
+  analysis, cut, grid).
+- More processes by default: one per CPU, as many as the free memory holds (1.5 GB each); it was half the CPUs, which
+  left half of a CPU without two threads a core idle (79 pages on a 20-core CPU: 82 s -> 62-64 s).
+- The grain is smoothed on the GPU when there is one (`refolio make --gpu auto`, the default; Vulkan, Metal or DX12
+  through WebGPU, so NVIDIA, AMD, Intel and Apple alike): the same look as on the CPU (a pixel at most 1 level apart),
+  10 flatbed pages on one process 85 s -> 45 s. The extension installs `refolio[gpu]`; where that part cannot be
+  installed, Refolio runs on the CPU.
+- Speed first (`refolio make --fast`, setting "Speed first", off by default): the grain is smoothed with a light blur
+  instead of the slower denoising: almost twice as fast (10 flatbed pages on one process: 100 s -> 38 s with the other speed-ups); its 4-tone pages are compressed less hard (7% larger). A little more
+  grain stays on the paper; the glyphs are the same.
+- Viewer: the zoom is Automatic by default (as in VS Code's own viewer: tall pages fit the width up to 125%, wide
+  pages such as spreads fit whole); the zoom-out / fit (automatic, width, whole page in turn) / zoom-in / bookmarks / save-as buttons are in the editor's title
+  bar, next to Split Editor, and the page and zoom in the status bar (the toolbar inside the page is gone).
+- Refolio's PDF viewer opens every PDF (it is now the default for `*.pdf`, in place of VS Code's own); Refolio's
+  commands no longer hand PDFs to Octavo's viewer. Another viewer: Reopen Editor With, or an association for `*.pdf`.
+- The PDF viewer shows the first page at once and draws only the pages near the screen, so a long scanned book opens
+  and zooms quickly and needs far less memory (76 pages of 600 dpi scans: first page 9 s -> 0.4 s, zoom 9 s -> 0.2 s).
+  Search (Ctrl+F) still finds text on every page.
+- The viewer uses PDF.js 6.4 (was 4.0) and brings the data it needs: CMaps for PDFs whose Japanese fonts are not
+  embedded, the standard fonts, and the decoders for JPEG 2000 and JBIG2 images.
+- Viewer: the page and zoom in the status bar; Go to page (Ctrl+G, by number or by the PDF's page label such as ii),
+  Go to a section (Ctrl+Shift+O, from the bookmarks), Select zoom (fit width, fit page, 50-400%); Ctrl+wheel zooms;
+  the fit button switches between fit width and fit page; zooming answers at once (the page is stretched first,
+  then drawn sharp) and keeps the place in view; PDFs with a password ask for it; the place is kept when the tab is
+  hidden and shown again.
+- Viewer, faster than before in long scans: pages just left keep their drawing (up to about 160 MB) and older ones
+  a small copy, so scrolling back shows a page at once; the next pages in the direction of scrolling are drawn
+  first; zooming keeps the text and link layers instead of rebuilding them on every page.
+
 ## 0.1.7 — refolio 0.1.7
 
 - Experimental: books scanned from above on a black ground (ScanSnap SV600) are recognised and made into pages: each

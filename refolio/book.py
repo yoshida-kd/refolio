@@ -16,9 +16,10 @@ from concurrent.futures import ProcessPoolExecutor
 import cv2
 import numpy as np
 
+from .paths import default_workers
 from . import pdfio
 from .i18n import t
-from .illum import clean, has_colour, view, view_color
+from .illum import clean, has_colour, is_grey, view, view_color
 
 
 
@@ -45,16 +46,17 @@ def _photo(g):
     return cv2.erode(mid, np.ones((5, 5), np.uint8)).mean() > PHOTO_FLAT
 
 
-def _encode(out, quality, compact=False):
+def _encode(out, quality, compact=False, fast=False):
     """(w, h, kind, data) of a page for write_pdf. compact: a grey page without smooth grey areas (_photo) is written
     in 4 tones (0, 85, 170, 255; 2 bits, zlib) instead of JPEG: METI 2009, 36 dense pages, 588 -> 181 KB a page, and
-    the glyphs look the same on screen (the cleanup already made the paper white and the ink black)."""
+    the glyphs look the same on screen (the cleanup already made the paper white and the ink black).
+    fast: zlib level 6 instead of 9 (12-08, METI 2009 10 pages: 2.06 -> 0.21 s, 7% larger; the same pixels)."""
     h, w = out.shape[:2]
     if compact and out.ndim == 2 and not _photo(out):
         q = ((out.astype(np.uint16) * 3 + 127) // 255).astype(np.uint8)
         q = np.pad(q, ((0, 0), (0, -w % 4)))
         packed = (q[:, 0::4] << 6) | (q[:, 1::4] << 4) | (q[:, 2::4] << 2) | q[:, 3::4]
-        packed = zlib.compress(packed.tobytes(), 9)
+        packed = zlib.compress(packed.tobytes(), 6 if fast else 9)
         if compact == "ocr":                                 # the page in full tones, for the text layer only
             return w, h, 4, packed, cv2.imencode(".jpg", out, [cv2.IMWRITE_JPEG_QUALITY, 95])[1].tobytes()
         return w, h, 4, packed
@@ -68,16 +70,17 @@ def _one(job):
     pdf, page, quality, bits = job[:4]
     sr_png = job[4] if len(job) > 4 else None
     compact = job[5] if len(job) > 5 else False
+    fast = job[6] if len(job) > 6 else False
     cv2.setNumThreads(1)
     im = cv2.imread(sr_png, cv2.IMREAD_COLOR) if sr_png else page_image(pdf, page)
     if bits:
         g = cv2.cvtColor(im, cv2.COLOR_BGR2GRAY) >= 128
         return g.shape[1], g.shape[0], 1, zlib.compress(np.packbits(g, axis=1).tobytes(), 9)
     if has_colour(im):
-        out = view_color(im)
+        out = view_color(im, fast=fast)
     else:
-        out = view(clean(cv2.cvtColor(im, cv2.COLOR_BGR2GRAY)))
-    return _encode(out, quality, compact)
+        out = view(clean(cv2.cvtColor(im, cv2.COLOR_BGR2GRAY), fast=fast))
+    return _encode(out, quality, compact, fast)
 
 
 def _scan(pdf, page, rot, color, sr_png=None):
@@ -94,18 +97,28 @@ def _scan(pdf, page, rot, color, sr_png=None):
 
 
 def _analyse_one(job):
+    """job[7], a folder: a dewarped part's tables are stored there (<page>_<n>.npz) for _page_one, which then
+    does not measure the curl again (12-08: half the dewarp time, the same pixels)."""
     pdf, page, rot, split, prior, dewarp = job[:6]
     overhead = job[6] if len(job) > 6 else "auto"
+    keep = job[7] if len(job) > 7 else None
     cv2.setNumThreads(1)
     from .layout import SPREAD_ASPECT, analyse, analyse_sv600
     gray = _scan(pdf, page, rot, False)
+    a = None
     if overhead != "off" and split != "off" and gray.shape[1] / gray.shape[0] > SPREAD_ASPECT:
         from .sv600 import is_sv600
         if overhead == "on" or is_sv600(gray):
-            a = analyse_sv600(_scan(pdf, page, rot, True), dewarp)
-            if a is not None:
-                return a
-    return analyse(gray, split, prior, dewarp)
+            a = analyse_sv600(_scan(pdf, page, rot, True), dewarp, maps=bool(keep))
+    if a is None:
+        a = analyse(gray, split, prior, dewarp, maps=bool(keep))
+    for n, p in enumerate(a["parts"]):
+        if p.get("dewarp") and "maps" in p["dewarp"]:
+            mx, my = p["dewarp"].pop("maps")
+            f = os.path.join(keep, f"{page}_{n}.npz")
+            np.savez(f, mx=mx, my=my)
+            p["dewarp"]["maps"] = f
+    return a
 
 
 def _page_one(job):
@@ -114,13 +127,16 @@ def _page_one(job):
     from .layout import clear_edges, clear_ground, clear_outer, cut, put
     pdf, page, rot, width, part, placed, quality, bits, sr_png = job[:9]
     compact = job[9] if len(job) > 9 else False
+    fast = job[10] if len(job) > 10 else False
     cv2.setNumThreads(1)
     im = _scan(pdf, page, rot, True, sr_png)
+    if not part.get("hand") and is_grey(im):     # a grey scan: cut on one channel, the same pixels (illum.is_grey)
+        im = cv2.cvtColor(im, cv2.COLOR_BGR2GRAY)
     s = im.shape[1] / width
-    base = _scan(pdf, page, rot, False) if part.get("dewarp") else None
+    base = _scan(pdf, page, rot, False) if part.get("dewarp") and "maps" not in part["dewarp"] else None
     crop = cut(im, part, s, base=base)
     if bits:
-        g = put(cv2.cvtColor(crop, cv2.COLOR_BGR2GRAY), placed, s) >= 128
+        g = put(crop if crop.ndim == 2 else cv2.cvtColor(crop, cv2.COLOR_BGR2GRAY), placed, s) >= 128
         return g.shape[1], g.shape[0], 1, zlib.compress(np.packbits(g, axis=1).tobytes(), 9)
     hand = None
     if part.get("hand"):                 # an SV600 page held by hand: measured without it, then white (not on print)
@@ -132,14 +148,14 @@ def _page_one(job):
         hand = find_hand(crop, s)[0] if part["hand"]["clearance"] > HAND_ON_PRINT else None
         if hand is not None:
             crop = without_hand(crop, hand)
-    if has_colour(crop):
-        v = view_color(crop)
+    if crop.ndim == 3 and has_colour(crop):
+        v = view_color(crop, fast=fast)
     else:
-        v = view(clean(cv2.cvtColor(crop, cv2.COLOR_BGR2GRAY), paper=True))
+        v = view(clean(crop if crop.ndim == 2 else cv2.cvtColor(crop, cv2.COLOR_BGR2GRAY), paper=True, fast=fast))
     if hand is not None:
         v[hand] = 255
     out = put(clear_edges(clear_outer(clear_ground(v), part, s), part, s), placed, s)
-    return _encode(out, quality, compact)
+    return _encode(out, quality, compact, fast)
 
 
 def bilevel_pages(pdf):
@@ -278,7 +294,7 @@ def _super_resolve(src, info, bits, out_dir, below, target, report):
 
 def process_pdf(src, dst, workers=None, quality=80, progress=None, ocr=False, ocr_device="auto",
                 sr=False, sr_below=300, sr_target=400, stats=None, layout=True, split="auto", size="auto",
-                dpi=400, binding="left", dewarp="auto", compact=True, overhead="auto"):
+                dpi=400, binding="left", dewarp="auto", compact=True, overhead="auto", fast=False, gpu=False):
     """src PDF -> dst PDF (written in place; the caller moves it). Returns the number of pages written. A
     black-and-white page is kept as 1 bit (80: 1970 本省 130MB -> 121MB (90: 158MB), still clean).
     layout=True: spreads are split into pages, each page straightened, trimmed and placed on one standard paper
@@ -291,13 +307,16 @@ def process_pdf(src, dst, workers=None, quality=80, progress=None, ocr=False, oc
     progress(done, total, stage) is called as scans are looked at ("analyse"), super-resolved ("sr"), pages made
     ("pages") and read ("ocr").
     compact (default True): grey pages in 4 tones instead of JPEG (_encode; about a third of the size).
+    fast=True: speed first: no NLM denoising (illum.clean / view_color fast=True; glyphs unchanged, some grain left).
+    gpu=True: grey pages' NLM on the GPU (gpu.nlm; REFOLIO_GPU=1 for the worker processes). False: on the CPU.
     ocr=True: the pages as written are read by NDLOCR-Lite and get an invisible text layer.
     sr=True: grey pages scanned below sr_below dpi are super-resolved to sr_target dpi where the glyph guard passes
     (_super_resolve). stats: a dict that receives {"sr": ...} and {"layout": ...}."""
     import tempfile
+    os.environ["REFOLIO_GPU"] = "1" if gpu else "0"           # read by illum._nlm here and in the workers (spawned)
     info = page_info(src)
     bits = bilevel_pages(src)
-    workers = workers or max(1, (os.cpu_count() or 2) // 2)
+    workers = workers or default_workers()
 
     def report(i, n, stage):
         if progress:
@@ -314,7 +333,7 @@ def process_pdf(src, dst, workers=None, quality=80, progress=None, ocr=False, oc
         if compact and ocr:
             compact = "ocr"
         if not layout:
-            jobs = [(src, i + 1, quality, i + 1 in bits, pngs.get(i + 1), compact) for i in range(len(info))]
+            jobs = [(src, i + 1, quality, i + 1 in bits, pngs.get(i + 1), compact, fast) for i in range(len(info))]
             return _make(dst, _one, jobs, info, pool, report, ocr, ocr_device)
         from .layout import SPREAD_ASPECT, plan
         # what most scans of the book are, from the page sizes alone: a book scanned page by page (most scans
@@ -323,7 +342,7 @@ def process_pdf(src, dst, workers=None, quality=80, progress=None, ocr=False, oc
         prior = "spread" if sum(wide) * 2 >= len(wide) else "single"
         analyses = []
         with pool() as ex:
-            for i, a in enumerate(ex.map(_analyse_one, [(src, i + 1, rot, split, prior, dewarp, overhead)
+            for i, a in enumerate(ex.map(_analyse_one, [(src, i + 1, rot, split, prior, dewarp, overhead, srdir)
                                                         for i, (_, _, rot) in enumerate(info)])):
                 analyses.append(a)
                 report(i + 1, len(info), "analyse")
@@ -334,7 +353,7 @@ def process_pdf(src, dst, workers=None, quality=80, progress=None, ocr=False, oc
             stats["layout"] = linfo
         jobs = [(src, p["scan"] + 1, info[p["scan"]][2], analyses[p["scan"]]["w"],
                  analyses[p["scan"]]["parts"][p["part"]], p, quality, p["scan"] + 1 in bits, pngs.get(p["scan"] + 1),
-                 compact)
+                 compact, fast)
                 for p in pages]
         out_info = [(p["page_pt"][0], p["page_pt"][1], 0) for p in pages]
         return _make(dst, _page_one, jobs, out_info, pool, report, ocr, ocr_device)
@@ -421,8 +440,9 @@ def _image_side(path):
 def _clean_page(crop, part):
     """The brightness and cleanup of _page_one on a trimmed page; also the ink (< 128 after view) it wiped."""
     from .layout import clear_edges, clear_ground, clear_outer, clear_spine
-    colour = has_colour(crop)
-    v = view_color(crop) if colour else view(clean(cv2.cvtColor(crop, cv2.COLOR_BGR2GRAY), paper=True))
+    colour = crop.ndim == 3 and has_colour(crop)
+    v = view_color(crop) if colour else view(clean(crop if crop.ndim == 2 else cv2.cvtColor(crop, cv2.COLOR_BGR2GRAY),
+                                                   paper=True))
     c = clear_edges(clear_spine(clear_outer(clear_ground(v), part), part), part)
     gray = lambda a: a if a.ndim == 2 else cv2.cvtColor(a, cv2.COLOR_BGR2GRAY)   # noqa: E731
     return c, int(((gray(v) < 128) & (gray(c) >= 128)).sum()), colour
@@ -439,13 +459,18 @@ def _layout_analyse(job):
         raise OSError(t("cannot read the image {path}", path=path))
     gray = cv2.cvtColor(im, cv2.COLOR_BGR2GRAY)
     # pages cut out by hand lie askew more than a scan's halves: their scanner ground starts further in
-    a = analyse(gray, side=side, dewarp=dewarp if side in ("L", "R") else "off", deskew=deskew, margin=LAYOUT_MARGIN)
+    # the curl is measured once: the analysis' tables cut the page and make its grid (12-08; before, cut and
+    # dewarp_grid measured it again on the half straightened by the rounded angle, a few pixels off the analysis)
+    a = analyse(gray, side=side, dewarp=dewarp if side in ("L", "R") else "off", deskew=deskew, margin=LAYOUT_MARGIN,
+                maps=True)
     part = a["parts"][0]
-    crop = cut(im, part, base=gray)
+    # a grey scan (all METI pages but a few) is cut on one channel, not three: the same pixels (illum.is_grey)
+    crop = cut(gray if is_grey(im) else im, part, base=gray)
     if part.get("dewarp"):
         np.save(tmp[:-4] + "_grid.npy", dewarp_grid(gray, part))
+        del part["dewarp"]["maps"]                           # 2 MB: not sent back to the parent
     if plain:
-        cv2.imwrite(tmp[:-4] + "_plain.png", crop)
+        cv2.imwrite(tmp[:-4] + "_plain.png", crop if crop.ndim == 3 else cv2.cvtColor(crop, cv2.COLOR_GRAY2BGR))
     c, wiped, colour = _clean_page(crop, part)
     cv2.imwrite(tmp, c)
     part["ink"] = ink_box(c, part["side"], part.get("text"))
@@ -479,7 +504,7 @@ def _layout_page(job):
 
 
 def layout_images(paths, out_dir, size="auto", dpi=400, src_dpi=None, deskew=True, binding="left", quality=90,
-                  workers=None, progress=None, plain_dir=None, dewarp="off", grid_dir=None):
+                  workers=None, progress=None, plain_dir=None, dewarp="off", grid_dir=None, gpu=False):
     """Page images already cut out of spreads (names ending in _L / _R: left / right page; others single pages) ->
     the same pages on one paper size for the book, as JPEGs of the same names in out_dir. No split and no dewarp, so
     each page's map is affine: returns (rows, info), a row per image with name, src_w, src_h, out_w, out_h and a..f
@@ -492,9 +517,11 @@ def layout_images(paths, out_dir, size="auto", dpi=400, src_dpi=None, deskew=Tru
     squeezed glyphs are widened back, and lines that bend by .3 glyph or more are straightened (dewarp._vertical_field;
     0.1.4 left them bent: its fit made straight lines wavy, METI 2019 92_L 企画係長). Such a page's map is not affine:
     its row names a grid file (grid: JSON in grid_dir, default out_dir/grid) with the output point of every GRID_STEP-th source pixel (x: [row][column], y likewise; a point in between, bilinearly), and its
-    a..f are the closest affine, for a reader that does not use the grid."""
+    a..f are the closest affine, for a reader that does not use the grid.
+    gpu: the grain smoothing on the GPU (as process_pdf's gpu)."""
     from .layout import GRID_STEP, fit_affine, page_map, place_grid, plan
-    workers = workers or max(1, (os.cpu_count() or 2) // 2)
+    workers = workers or default_workers()
+    os.environ["REFOLIO_GPU"] = "1" if gpu else "0"           # read by illum._nlm here and in the workers (spawned)
     dpis = []
     for p in paths:
         d = image_dpi(p) or src_dpi

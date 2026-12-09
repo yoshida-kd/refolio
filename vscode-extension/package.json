@@ -2,8 +2,8 @@
   "name": "refolio",
   "displayName": "Refolio",
   "description": "%extension.description%",
-  "version": "0.1.7",
-  "refolioCli": "0.1.7",
+  "version": "0.2.0",
+  "refolioCli": "0.2.0",
   "publisher": "yoshida-kd",
   "license": "MIT",
   "repository": {
@@ -96,6 +96,11 @@
         "category": "Refolio"
       },
       {
+        "command": "refolio.toggleFast",
+        "title": "%command.toggleFast.title%",
+        "category": "Refolio"
+      },
+      {
         "command": "refolio.setQuality",
         "title": "%command.setQuality.title%",
         "category": "Refolio"
@@ -133,6 +138,46 @@
         "title": "%command.openResult.title%",
         "category": "Refolio",
         "icon": "$(go-to-file)"
+      },
+      {
+        "command": "refolio.pdf.goToPage",
+        "title": "%command.pdfGoToPage.title%",
+        "category": "Refolio"
+      },
+      {
+        "command": "refolio.pdf.goToSection",
+        "title": "%command.pdfGoToSection.title%",
+        "category": "Refolio",
+        "icon": "$(list-tree)"
+      },
+      {
+        "command": "refolio.pdf.zoomIn",
+        "title": "%command.pdfZoomIn.title%",
+        "category": "Refolio",
+        "icon": "$(zoom-in)"
+      },
+      {
+        "command": "refolio.pdf.zoomOut",
+        "title": "%command.pdfZoomOut.title%",
+        "category": "Refolio",
+        "icon": "$(zoom-out)"
+      },
+      {
+        "command": "refolio.pdf.selectZoom",
+        "title": "%command.pdfSelectZoom.title%",
+        "category": "Refolio"
+      },
+      {
+        "command": "refolio.pdf.saveAs",
+        "title": "%command.pdfSaveAs.title%",
+        "category": "Refolio",
+        "icon": "$(save-as)"
+      },
+      {
+        "command": "refolio.pdf.fitWidth",
+        "title": "%command.pdfFitWidth.title%",
+        "category": "Refolio",
+        "icon": "$(arrow-both)"
       }
     ],
     "menus": {
@@ -175,6 +220,61 @@
         {
           "command": "refolio.openResult",
           "when": "false"
+        },
+        {
+          "command": "refolio.pdf.goToPage",
+          "when": "activeCustomEditorId == 'refolio.pdf'"
+        },
+        {
+          "command": "refolio.pdf.goToSection",
+          "when": "activeCustomEditorId == 'refolio.pdf'"
+        },
+        {
+          "command": "refolio.pdf.zoomIn",
+          "when": "activeCustomEditorId == 'refolio.pdf'"
+        },
+        {
+          "command": "refolio.pdf.zoomOut",
+          "when": "activeCustomEditorId == 'refolio.pdf'"
+        },
+        {
+          "command": "refolio.pdf.selectZoom",
+          "when": "activeCustomEditorId == 'refolio.pdf'"
+        },
+        {
+          "command": "refolio.pdf.saveAs",
+          "when": "activeCustomEditorId == 'refolio.pdf'"
+        },
+        {
+          "command": "refolio.pdf.fitWidth",
+          "when": "activeCustomEditorId == 'refolio.pdf'"
+        }
+      ],
+      "editor/title": [
+        {
+          "command": "refolio.pdf.zoomOut",
+          "when": "activeCustomEditorId == 'refolio.pdf'",
+          "group": "navigation@10"
+        },
+        {
+          "command": "refolio.pdf.fitWidth",
+          "when": "activeCustomEditorId == 'refolio.pdf'",
+          "group": "navigation@11"
+        },
+        {
+          "command": "refolio.pdf.zoomIn",
+          "when": "activeCustomEditorId == 'refolio.pdf'",
+          "group": "navigation@12"
+        },
+        {
+          "command": "refolio.pdf.goToSection",
+          "when": "activeCustomEditorId == 'refolio.pdf' && refolio.pdf.hasOutline",
+          "group": "navigation@13"
+        },
+        {
+          "command": "refolio.pdf.saveAs",
+          "when": "activeCustomEditorId == 'refolio.pdf'",
+          "group": "navigation@14"
         }
       ]
     },
@@ -213,6 +313,11 @@
           "default": true,
           "markdownDescription": "%config.compact%"
         },
+        "refolio.fast": {
+          "type": "boolean",
+          "default": false,
+          "markdownDescription": "%config.fast%"
+        },
         "refolio.textLayer": {
           "type": "boolean",
           "default": false,
@@ -221,7 +326,17 @@
         "refolio.paperSize": {
           "type": "string",
           "default": "auto",
-          "enum": ["auto", "a6", "b6", "a5", "b5", "a4", "b4", "a3", "letter"],
+          "enum": [
+            "auto",
+            "a6",
+            "b6",
+            "a5",
+            "b5",
+            "a4",
+            "b4",
+            "a3",
+            "letter"
+          ],
           "markdownDescription": "%config.paperSize%"
         },
         "refolio.superResolution": {
@@ -240,7 +355,20 @@
             "filenamePattern": "*.pdf"
           }
         ],
-        "priority": "option"
+        "priority": "default"
+      }
+    ],
+    "keybindings": [
+      {
+        "command": "refolio.pdf.goToPage",
+        "key": "ctrl+g",
+        "when": "activeCustomEditorId == 'refolio.pdf' && editorAreaFocus"
+      },
+      {
+        "command": "refolio.pdf.goToSection",
+        "key": "ctrl+shift+o",
+        "mac": "cmd+shift+o",
+        "when": "activeCustomEditorId == 'refolio.pdf' && editorAreaFocus"
       }
     ]
   },
@@ -255,7 +383,7 @@
     "@types/node": "^20.11.0",
     "@types/vscode": "^1.85.0",
     "@vscode/vsce": "^4.1.1",
-    "pdfjs-dist": "4.0.379",
+    "pdfjs-dist": "6.4.299",
     "typescript": "^5.4.0"
   }
 }

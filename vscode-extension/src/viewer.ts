@@ -1,7 +1,7 @@
-// viewer.ts — which viewer opens a PDF. The same rule lives in Octavo (shared both ways, docs/PLAN.md):
+// viewer.ts — which viewer opens a PDF (docs/PLAN.md; the user's decision of 2026-12-08: Refolio's viewer is the one
+// to use, also for Octavo's PDFs when Refolio is installed):
 //   1. the user's association for *.pdf (workbench.editorAssociations), if it names Octavo's or Refolio's viewer
-//   2. else Octavo's viewer (octavo.pdf) when Octavo is installed
-//   3. else Refolio's own viewer (refolio.pdf)
+//   2. else Refolio's own viewer (refolio.pdf), which is always here
 import * as vscode from 'vscode';
 
 const OCTAVO = 'yoshida-kd.octavo';
@@ -35,10 +35,7 @@ export function viewerFor(): string | undefined {
     if (a && available(a)) {
         return a;
     }
-    if (available('octavo.pdf')) {
-        return 'octavo.pdf';
-    }
-    return available('refolio.pdf') ? 'refolio.pdf' : undefined;
+    return 'refolio.pdf';
 }
 
 export async function openPdf(uri: vscode.Uri): Promise<void> {

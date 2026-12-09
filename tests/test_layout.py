@@ -565,3 +565,18 @@ def test_tabs_find_a_tab_whose_glyph_runs_off_the_paper():
     img[200:350, 340:384] = tab                                                 # white paper beyond it
     mask = img < layout.TAB_GREY
     assert len(layout.tabs(mask, ch)) == 1
+
+
+def test_open_line_matches_opencv():
+    # layout.open_line: OpenCV's opening by a row or column line, the same pixels (random images, edges included)
+    import cv2
+    import numpy as np
+    from refolio.layout import open_line
+    rng = np.random.default_rng(1)
+    for _ in range(200):
+        h, w = rng.integers(5, 60, 2)
+        d = (rng.random((h, w)) < rng.random()).astype(np.uint8)
+        for axis in (0, 1):
+            n = int(rng.integers(1, (h if axis == 0 else w) + 3))
+            ker = np.ones((n, 1) if axis == 0 else (1, n), np.uint8)
+            assert np.array_equal(open_line(d, n, axis), cv2.morphologyEx(d, cv2.MORPH_OPEN, ker))

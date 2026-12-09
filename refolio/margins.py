@@ -64,8 +64,8 @@ def text_box(gray, scale=4, outer=None, pieces=False):
     small = cv2.resize(gray, (W // scale, H // scale), interpolation=cv2.INTER_AREA)
     flat = flatten(small)
     m = flat < 150
-    ch = char_height(m) or 8
-    n, _, st, _ = cv2.connectedComponentsWithStats(m.astype(np.uint8), connectivity=8)
+    n, _, st, cen = cv2.connectedComponentsWithStats(m.astype(np.uint8), connectivity=8)
+    ch = char_height(m, (n, st, cen)) or 8
     ok = st[1:][(st[1:, 3] >= .3 * ch) & (st[1:, 3] <= 3 * ch) & (st[1:, 2] <= 4 * ch)]
     if outer:
         ok = ok[~_edge_strips(ok, ch, (1,) if outer == "left" else (-1,), width=small.shape[1])]

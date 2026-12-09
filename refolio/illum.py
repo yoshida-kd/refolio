@@ -6,6 +6,18 @@ import cv2
 import numpy as np
 
 
+# per-pixel steps run over strips of this many rows, so that a chain of them stays in the CPU's cache: on whole pages
+# (a 600 dpi half spread is 17 M pixels, 70 MB a float array) every numpy step went to memory and back, and with one
+# process per core the memory, not the cores, set the pace (12-08, METI 2009 layout: 8.2 s a page alone, 21.9 s
+# beside 12 processes streaming memory; _tone's own time 0.17 -> 2.2 s). The arithmetic is the same, pixel for pixel.
+STRIP = 64
+
+
+def _strips(n):
+    for y in range(0, n, STRIP):
+        yield slice(y, min(n, y + STRIP))
+
+
 def background(gray, char_px=None, vertical=False):
     """Paper brightness at every pixel. A grey closing (local max) removes the ink, a blur removes the paper grain.
     char_px: typical glyph size in pixels; the kernel must be wider than a stroke cluster (default: 1/60 of the height).
@@ -68,8 +80,10 @@ def ink_level(gray, bg):
     has too little ink to tell. In the binding shadow the paper darkens but the ink hardly does (test book 2009 scan 6:
     paper 255 -> 137 toward the spine, ink 45-50 all the way; dark level and flare), so the scan is
     ink + (paper - ink) x reflectance, not paper x reflectance."""
-    f = gray.astype(np.float32) * 245 / np.maximum(bg, 40)
-    m = (bg > .85 * np.percentile(bg, 95)) & (f < 150)
+    top = .85 * np.percentile(bg, 95)
+    m = np.empty(gray.shape, bool)
+    for s in _strips(len(gray)):
+        m[s] = (bg[s] > top) & (gray[s].astype(np.float32) * 245 / np.maximum(bg[s], 40) < 150)
     if m.sum() < 500:
         return 0.0
     return float(min(np.percentile(gray[m], 2), 100))
@@ -82,14 +96,17 @@ def normalise(gray, bg, lo=40, hi=90):
     the spine came out faint). Where paper - ink is small (the fold itself, below `lo`) there is no glyph signal
     left and the stretch only blows the grain up into black specks (test book 2009 scan 6, 11-28): there the plain
     division is kept, blended in between lo and hi."""
-    g = gray.astype(np.float32)
-    bg = bg.astype(np.float32)
+    bg = bg.astype(np.float32, copy=False)
     L = ink_level(gray, bg)
-    d = bg - L
-    off = L + (g - L) * (245 - L) / np.maximum(d, lo)
-    div = g * 245 / np.maximum(bg, 40)
-    w = np.clip((d - lo) / (hi - lo), 0, 1)
-    return np.clip(w * off + (1 - w) * div, 0, 255)
+    out = np.empty(gray.shape, np.float32)
+    for s in _strips(len(gray)):
+        g, b = gray[s].astype(np.float32), bg[s]
+        d = b - L
+        off = L + (g - L) * (245 - L) / np.maximum(d, lo)
+        div = g * 245 / np.maximum(b, 40)
+        w = np.clip((d - lo) / (hi - lo), 0, 1)
+        out[s] = np.clip(w * off + (1 - w) * div, 0, 255)
+    return out
 
 
 # the tone in the deep binding shadow (gain from g0 to g1: blended in): black and white points (sb, sw) far apart, so
@@ -101,6 +118,11 @@ def normalise(gray, bg, lo=40, hi=90):
 # found by a Gemini review). Blind A/B/C on 9 pages (25 / 60 / 95, work/sunk): glyphs read without doubt 54 / 63 / 65
 # of 67; 95 darkened the grain and the halo around the glyphs most, 60 is the balance
 SOFT = (1.3, 2.0, 60, 215)
+NLM_WIN = (5, 7)           # clean / view_color: NLM template / search window (12-07: was 7/15, 3.5x slower; after view the
+                           # pages differ by >10 on 0.07% of pixels, Gemini blind: no visible difference on 8 worst crops).
+                           # clean(paper=True)'s strong pass (h=35) keeps 7/15: smaller windows, half resolution, Gaussian
+                           # or median in its place left paper specks the old one wiped (METI 2009, Gemini blind 3:0)
+FAST_SIGMA = 2.5           # clean(fast=True): the Gaussian in place of the strong NLM pass
 DEEP_SIGMA = 1.0          # clean: the Gaussian smoothing in the deep shadow, in px of a 600 dpi page (see clean)
 NEAR_MARGIN = 15
 # low resolution (pages under NEAR_ROWS rows, about 250 dpi and below): a glyph in the deep shadow is blurred into the
@@ -119,12 +141,28 @@ def view(gray, char_px=None, black=70, white=205, deep=80, gamma=.9, offset=True
     in the fold and the top corner, 110 began to fade the last glyphs at the spine, test book 2009 11-28). Every step is per pixel and monotonic at each place: coordinates and glyph outlines do
     not move, only faint marks lighter than the local white point disappear. soft: see SOFT (None: off)."""
     bg = paper_bg(gray, char_px).astype(np.float32)
-    gain = 245 / np.maximum(bg, 40)
-    f = normalise(gray, bg) if offset else np.clip(gray.astype(np.float32) * gain, 0, 255)
+    gain = np.empty_like(bg)
+    for s in _strips(len(bg)):
+        gain[s] = 245 / np.maximum(bg[s], 40)
+    if offset:
+        f = normalise(gray, bg)
+    else:
+        f = np.empty_like(bg)
+        for s in _strips(len(bg)):
+            f[s] = np.clip(gray[s].astype(np.float32) * gain[s], 0, 255)
     return _tone(f, gain, black, white, deep, gamma, soft)
 
 
-def clean(gray, h=12, char_px=None, paper=False):
+def _nlm(n, h, template, search):
+    """cv2.fastNlMeansDenoising, on the GPU when make runs with --gpu (gpu.nlm: the same algorithm, 1 level at most
+    apart)."""
+    from . import gpu
+    if gpu.enabled():
+        return gpu.nlm(n, h, template, search)
+    return cv2.fastNlMeansDenoising(n, None, h=h, templateWindowSize=template, searchWindowSize=search)
+
+
+def clean(gray, h=12, char_px=None, paper=False, fast=False):
     """Smooth the paper grain without fading glyphs near the spine. The ink-to-paper contrast is low in the binding
     shadow, so a denoiser with one strength for the whole page wipes thin strokes there (test book 2009 172_R: h=12 faded
     the left of 長 and 課). Divide by the paper brightness first (contrast becomes the same everywhere), smooth, then
@@ -132,27 +170,41 @@ def clean(gray, h=12, char_px=None, paper=False):
     paper=True also wipes the grain away from the glyphs (glyph_area): glyph pixels stay exactly those of paper=False,
     the rest of the paper is smoothed strongly (11-25: the user asked to remove the grain without changing glyphs)."""
     bg = np.maximum(paper_bg(gray, char_px).astype(np.float32), 40)
-    n = np.clip(gray.astype(np.float32) / bg * 245, 0, 255).astype(np.uint8)
-    d = cv2.fastNlMeansDenoising(n, None, h=h, templateWindowSize=7, searchWindowSize=15)
+    H = len(gray)
+    n = np.empty(gray.shape, np.uint8)
+    t = np.empty(gray.shape, np.float32)
+    for r in _strips(H):
+        n[r] = np.clip(gray[r].astype(np.float32) / bg[r] * 245, 0, 255)
+        t[r] = np.clip((245 / bg[r] - SOFT[0]) / (SOFT[1] - SOFT[0]), 0, 1)
+    # fast: no NLM (speed first, 12-07: 6.5 -> 0.5 s on a 600 dpi page; glyphs unchanged, a little more grain left
+    # beside faint glyphs: Gemini blind on METI 2009 preferred NLM 8:1, the user found it acceptable as an option)
+    d = n if fast else _nlm(n, h, *NLM_WIN)
     # in the deep binding shadow the division raised the scan's noise with the paper (gain 2-3) and h left it as a
     # grain over the glyphs sunk there; those glyphs are out of focus (the page lifts off the glass) and NLM, at any
     # strength, painted them into blotches (METI 2010 200_L 浩 人, 174_L 実 晃: readable in the scan, not after;
     # h 18 / 24 broke the strokes of 文 on 168_L). A plain Gaussian keeps a blurred glyph's shape and still smooths
     # the grain: blended in with the gain as SOFT's tone is
-    t = np.clip((245 / bg - SOFT[0]) / (SOFT[1] - SOFT[0]), 0, 1)
-    if DEEP_SIGMA and t.any():
-        ys, xs = np.nonzero(t)
-        y0, y1 = max(0, ys.min() - 20), ys.max() + 21
-        x0, x1 = max(0, xs.min() - 20), xs.max() + 21
+    rows, cols = np.flatnonzero(t.any(axis=1)), np.flatnonzero(t.any(axis=0))
+    if DEEP_SIGMA and len(rows):
+        y0, y1 = max(0, rows[0] - 20), rows[-1] + 21
+        x0, x1 = max(0, cols[0] - 20), cols[-1] + 21
         sigma = DEEP_SIGMA * gray.shape[0] / 4941             # the same look at any resolution
-        dd = cv2.GaussianBlur(np.ascontiguousarray(n[y0:y1, x0:x1]), (0, 0), sigma).astype(np.float32)
-        tt = t[y0:y1, x0:x1]
+        dd = cv2.GaussianBlur(np.ascontiguousarray(n[y0:y1, x0:x1]), (0, 0), sigma)
         d = d.copy()
-        d[y0:y1, x0:x1] = np.round(d[y0:y1, x0:x1] * (1 - tt) + dd * tt).astype(np.uint8)
+        for r in _strips(min(y1, H) - y0):
+            tt = t[y0:y1, x0:x1][r]
+            d[y0:y1, x0:x1][r] = np.round(d[y0:y1, x0:x1][r] * (1 - tt) + dd[r].astype(np.float32) * tt)
     if paper:
-        s = cv2.fastNlMeansDenoising(n, None, h=35, templateWindowSize=7, searchWindowSize=15)
-        d = np.where(glyph_area(s, d), d, np.maximum(s, cv2.GaussianBlur(s, (0, 0), 3)))
-    return np.clip(d.astype(np.float32) * bg / 245, 0, 255).astype(np.uint8)
+        sm = (cv2.GaussianBlur(n, (0, 0), FAST_SIGMA) if fast else
+              _nlm(n, 35, 7, 15))
+        keep = glyph_area(sm, d)
+        soft = cv2.GaussianBlur(sm, (0, 0), 3)
+        for r in _strips(H):
+            d[r] = np.where(keep[r], d[r], np.maximum(sm[r], soft[r]))   # d is a copy of its own here (n untouched)
+    out = np.empty(gray.shape, np.uint8)
+    for r in _strips(H):
+        out[r] = np.clip(d[r].astype(np.float32) * bg[r] / 245, 0, 255)
+    return out
 
 
 def glyph_area(strong, mild, grow=6):
@@ -174,16 +226,20 @@ def glyph_area(strong, mild, grow=6):
 def _tone(f, gain, black=70, white=205, deep=80, gamma=.9, soft=SOFT):
     """The tone curve of view: paper to white, ink to black, the white point lowered in the shadow (deep) and the
     curve made gentle in the deep shadow (soft)."""
-    hi = white - deep * np.clip(gain - 1, 0, 1)
-    lo = np.full_like(hi, black)
-    hard = _curve(f, lo, hi, gamma)
-    if not soft:
+    H = len(f)
+    hi = np.empty(gain.shape, np.float32)
+    hard = np.empty(f.shape, np.uint8)
+    t = np.empty(gain.shape, np.float32)
+    g0, g1, sb, sw = soft or (1, 2, 0, 0)
+    for r in _strips(H):
+        hi[r] = white - deep * np.clip(gain[r] - 1, 0, 1)
+        hard[r] = _curve(f[r], np.full_like(hi[r], black), hi[r], gamma)
+        t[r] = np.clip((gain[r] - g0) / (g1 - g0), 0, 1)     # 0 on bright paper, 1 in the deep shadow
+    if not soft or not t.any():
         return hard
-    g0, g1, sb, sw = soft
-    t = np.clip((gain - g0) / (g1 - g0), 0, 1)              # 0 on bright paper, 1 in the deep shadow
-    if not t.any():
-        return hard
-    gentle = _curve(f, (1 - t) * black + t * sb, (1 - t) * hi + t * sw, gamma)
+
+    def gentle(r):
+        return _curve(f[r], (1 - t[r]) * black + t[r] * sb, (1 - t[r]) * hi[r] + t[r] * sw, gamma)
     # only around glyphs: on bare paper in the fold the gentle curve shows the paper texture as grey mottle
     # (test book 2009 26). Near glyphs = within a few strokes of marks darker than the white point by NEAR_MARGIN on
     # the lightly smoothed page, or left dark by the steep curve. Glyphs in the deep shadow that the steep curve
@@ -192,9 +248,11 @@ def _tone(f, gain, black=70, white=205, deep=80, gamma=.9, soft=SOFT):
     g = hard if hard.ndim == 2 else hard.min(axis=2)
     h = g.shape[0]
     ff = f if f.ndim == 2 else f.min(axis=2)
-    fb = cv2.GaussianBlur(ff.astype(np.float32), (0, 0), max(.8, h / 2500))
-    dark = (fb < hi + NEAR_MARGIN) & (t > 0) | (g < 128)
-    n, lab, st, _ = cv2.connectedComponentsWithStats(dark.astype(np.uint8), connectivity=8)
+    fb = cv2.GaussianBlur(ff.astype(np.float32, copy=False), (0, 0), max(.8, h / 2500))
+    dark = np.empty(g.shape, np.uint8)
+    for r in _strips(H):
+        dark[r] = (fb[r] < hi[r] + NEAR_MARGIN) & (t[r] > 0) | (g[r] < 128)
+    n, lab, st, _ = cv2.connectedComponentsWithStats(dark, connectivity=8)
     keep = st[:, cv2.CC_STAT_AREA] >= max(4, round(20 * (h / 4941) ** 2))
     tall = st[:, cv2.CC_STAT_HEIGHT] > h / 12
     keep &= ~(tall & (st[:, cv2.CC_STAT_WIDTH] < st[:, cv2.CC_STAT_HEIGHT] / 6))
@@ -212,10 +270,14 @@ def _tone(f, gain, black=70, white=205, deep=80, gamma=.9, soft=SOFT):
         found |= ok[lab2]
     k = max(9, h // 150) | 1
     near = cv2.dilate(found.astype(np.uint8), np.ones((k, k), np.uint8)).astype(np.float32)
-    w = cv2.GaussianBlur(near, (0, 0), k / 4) * (t > 0)
-    if hard.ndim == 3:
-        w = w[..., None]
-    return (w * gentle + (1 - w) * hard).astype(np.uint8)
+    wb = cv2.GaussianBlur(near, (0, 0), k / 4)
+    out = np.empty(hard.shape, np.uint8)
+    for r in _strips(H):
+        w = wb[r] * (t[r] > 0)
+        if hard.ndim == 3:
+            w = w[..., None]
+        out[r] = w * gentle(r) + (1 - w) * hard[r]
+    return out
 
 
 def _curve(f, lo, hi, gamma):
@@ -225,16 +287,36 @@ def _curve(f, lo, hi, gamma):
     return (255 * np.clip((f - lo) / (hi - lo), 0, 1) ** gamma).astype(np.uint8)
 
 
-def view_color(bgr, char_px=None, h=12):
+def view_color(bgr, char_px=None, h=12, fast=False):
     """view() for a colour page, keeping colour marks (highlighter, colour figures). The gain comes from the grey
     paper brightness and the same tone curve is applied to each channel, so the paper turns white while a yellow
     highlight keeps its low blue channel (a grey output had wiped highlights: 2026-11-22, a scanned textbook).
     Grain is smoothed on the shadow-normalized page as in clean()."""
     gray = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY)
     bg = np.maximum(paper_bg(gray, char_px).astype(np.float32), 40)
-    n = np.clip(bgr.astype(np.float32) / bg[..., None] * 245, 0, 255).astype(np.uint8)
-    n = cv2.fastNlMeansDenoisingColored(n, None, h, h, 7, 15)
-    return _tone(n.astype(np.float32), 245 / bg)
+    n = np.empty(bgr.shape, np.uint8)
+    gain = np.empty_like(bg)
+    for r in _strips(len(bg)):
+        n[r] = np.clip(bgr[r].astype(np.float32) / bg[r][..., None] * 245, 0, 255)
+        gain[r] = 245 / bg[r]
+    if not fast:                                            # fast: see clean (not yet looked at on colour pages)
+        from . import gpu
+        n = gpu.nlm_colour(n, h, h, *NLM_WIN) if gpu.enabled() else cv2.fastNlMeansDenoisingColored(n, None, h, h,
+                                                                                                     *NLM_WIN)
+    return _tone(n.astype(np.float32), gain)
+
+
+def is_grey(bgr):
+    """True when the three channels of a BGR image are equal (a grey scan read in colour): the grey image then holds
+    all of it, BGR2GRAY gives each pixel its value back, and per-channel steps on it give the same pixels as on the
+    three channels. Compared strip by strip, so a colour page stops at its first strip with colour."""
+    if bgr.ndim == 2:
+        return True
+    for s in _strips(len(bgr)):
+        b = bgr[s]
+        if not (np.array_equal(b[..., 0], b[..., 1]) and np.array_equal(b[..., 1], b[..., 2])):
+            return False
+    return True
 
 
 def has_colour(bgr, sat=60, share=.002):

@@ -95,7 +95,13 @@ def _parser():
     a.add_argument("--quality", type=int, default=80, help="JPEG quality of the pages (default 80)")
     a.add_argument("--compact", nargs="?", const="on", default="on", choices=["on", "off"],
                    help="smaller PDF: grey pages in 4 tones instead of JPEG (about a third of the size). on (default), off")
-    a.add_argument("--workers", type=int, help="processes (default: half the CPUs)")
+    a.add_argument("--fast", nargs="?", const="on", default="off", choices=["on", "off"],
+                   help="speed first: smooth the grain with a light blur instead of the slower denoising (NLM). Almost "
+                        "twice as fast; a little more grain stays on the paper, glyphs are the same. off (default), on")
+    a.add_argument("--gpu", choices=["auto", "on", "off"], default="auto",
+                   help="smooth the grain on the GPU (Vulkan, Metal or DX12; `pip install refolio[gpu]`): the same "
+                        "look, several times faster. auto: when there is a GPU")
+    a.add_argument("--workers", type=int, help="processes (default: one per CPU, as many as the free memory holds, 1.5 GB each)")
     a.add_argument("--ocr", choices=["auto", "on", "off"], default="auto",
                    help="invisible text layer (NDLOCR-Lite). auto: when it is installed")
     a.add_argument("--ocr-device", choices=["auto", "cpu", "cuda"], default="auto")
@@ -163,6 +169,8 @@ def _parser():
     a.add_argument("--dewarp", choices=["auto", "on", "off"], default="off",
                    help="widen the glyphs squeezed by the page curl at the spine (auto: where visible); such pages get "
                         "a grid map (grid/<name>.json beside the map)")
+    a.add_argument("--gpu", choices=["auto", "on", "off"], default="auto",
+                   help="smooth the grain on the GPU, as make --gpu. auto: when there is a GPU")
     return ap
 
 
@@ -213,13 +221,19 @@ def _run(args, out):
         use_sr = args.sr == "on" or (args.sr == "auto" and sr.engine() is not None)
         if args.sr == "on" and not sr.engine():
             raise RuntimeError(t("the super-resolution engine is not installed (run `refolio setup --sr`)"))
+        from . import gpu
+        gpu_name = gpu.available() if args.gpu != "off" else None
+        if args.gpu == "on" and not gpu_name:
+            raise RuntimeError(t("no GPU to use (install it with `pip install refolio[gpu]`; a GPU driver with "
+                                 "Vulkan, Metal or DX12 is needed)"))
         t0 = time.time()
         stats = {}
         n = process_pdf(args.src, args.dst, workers=args.workers, quality=args.quality, ocr=use_ocr,
                         ocr_device=args.ocr_device, sr=use_sr, sr_below=args.sr_below, sr_target=args.sr_target,
                         stats=stats, progress=lambda d, total, stage: out.progress(d, total, stage=stage),
                         layout=args.layout == "on", split=args.split, size=args.size, dpi=args.dpi, binding=args.binding,
-                        dewarp=args.dewarp, compact=args.compact == "on", overhead=args.overhead)
+                        dewarp=args.dewarp, compact=args.compact == "on", overhead=args.overhead,
+                        fast=args.fast == "on", gpu=bool(gpu_name))
         srs = stats.get("sr")
         lay = stats.get("layout")
         text = t("Wrote {path} ({n|# page|# pages})", path=args.dst, n=n)
@@ -237,13 +251,15 @@ def _run(args, out):
             if lay["split_check"]:
                 text += "\n" + t("check the split of scans {pages}: out of line with their neighbours",
                                   pages=", ".join(map(str, lay["split_check"])))
+        if gpu_name and args.fast != "on":
+            text += "\n" + t("grain smoothed on the GPU ({name})", name=gpu_name)
         if srs:
             text += "\n" + t("super-resolution: {a} pages used, {r} rejected by the glyph guard, {s} left as scanned",
                               a=srs["accepted"], r=srs["rejected"], s=srs["skipped"])
             if srs["error"]:
                 text += "\n" + t("super-resolution stopped: {error}", error=srs["error"])
         out.result(dict(src=args.src, dst=args.dst, pages=n, seconds=round(time.time() - t0, 1), ocr=use_ocr,
-                        sr=srs or None, layout=lay), text=text)
+                        sr=srs or None, layout=lay, gpu=gpu_name), text=text)
 
     elif args.cmd == "setup":
         done = {}
@@ -391,12 +407,17 @@ def _run(args, out):
             else:
                 paths.append(f)
         path = args.map or os.path.join(args.out, "map.csv")
+        from . import gpu
+        gpu_name = gpu.available() if args.gpu != "off" else None
+        if args.gpu == "on" and not gpu_name:
+            raise RuntimeError(t("no GPU to use (install it with `pip install refolio[gpu]`; a GPU driver with "
+                                 "Vulkan, Metal or DX12 is needed)"))
         rows, info = layout_images(paths, args.out, args.size, args.dpi, args.src_dpi, args.deskew == "on",
                                    args.binding, args.quality, args.workers,
                                    lambda d, n, st: out.progress(d, n, stage=st), args.plain, args.dewarp,
-                                   os.path.join(os.path.dirname(os.path.abspath(path)), "grid"))
+                                   os.path.join(os.path.dirname(os.path.abspath(path)), "grid"), bool(gpu_name))
         _write(rows, path)
-        out.result(dict(out=args.out, map=path, pages=len(rows), **info))
+        out.result(dict(out=args.out, map=path, pages=len(rows), gpu=gpu_name, **info))
 
     elif args.cmd == "view":
         from . import illum

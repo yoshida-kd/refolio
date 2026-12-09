@@ -51,7 +51,7 @@ def test_cli_ts_names_the_result_fields():
     def fields(name):
         body = re.search(r"interface %s \{(.*?)\n\}" % name, src, re.S)[1]
         return set(re.findall(r"^\s+(\w+)\??:", body, re.M))
-    assert fields("MakeResult") == {"src", "dst", "pages", "seconds", "ocr", "sr", "layout"}
+    assert fields("MakeResult") == {"src", "dst", "pages", "seconds", "ocr", "sr", "layout", "gpu"}
     assert fields("DoctorResult") == {"version", "python", "platform", "home", "packages", "ocr", "sr", "config"}
     assert fields("ConfigStatus") == {"path", "exists", "sources"}
 

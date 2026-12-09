@@ -11,11 +11,12 @@ import numpy as np
 
 from .geometry import STEP
 from .illum import flatten
-from .metrics import char_height, text_lines
+from .metrics import char_height, components, text_lines
 
 
 FIT_RMS = .1     # _vertical_field: a line off its quadratic by more than this (glyph heights, rms) is two rows
 FLAT_FROM = .5   # _vertical_field: lines that end farther than this share of the width from the spine are straight
+BULGE = .25      # _line_samples: a line of 3-4 glyphs whose quadratic turns back this far (glyph heights) is straight
 SHORT_NEAR = .25  # _vertical_field: lines that end within this share of the width of the spine may be short
 
 
@@ -34,6 +35,18 @@ def _line_samples(L, ch, w, spine, gw, sc, samples, window=None):
     if x.max() - x.min() < (3 if near else 6) * ch or (len(L) < 4 and not near):
         return
     p = np.polyfit(x, y, 2)
+    # with 3 or 4 glyphs a quadratic passes through them all and may bulge between them: a short line at the spine of
+    # a paragraph mostly of kana (only its kanji are tall) turned 0.9 glyph between its points, and the lines below
+    # it, straight in the scan, came out bent up toward the spine (METI 2009 40_L 所掌事務, 2026-12-08). A curl
+    # rises or falls toward the spine without turning back: such a fit, its vertex inside the line and off the chord
+    # by more than BULGE glyph there, is taken as a straight line. (All lines under 5 glyphs straight: more lines
+    # off at the spine end on 2009 / 2010 / 2019, the short names there need their curve.)
+    if len(L) < 5 and p[0]:
+        xv = -p[1] / (2 * p[0])
+        if x.min() < xv < x.max():
+            chord = np.interp(xv, [x.min(), x.max()], np.polyval(p, [x.min(), x.max()]))
+            if abs(np.polyval(p, xv) - chord) > BULGE * ch:
+                p = np.r_[0.0, np.polyfit(x, y, 1)]
     # a "line" that steps from one row to the next (text_lines joins a two-row title to the name beside it, each
     # step under .35 glyph) is not a bent line: off its curve by more than FIT_RMS glyph, it is left out; and a
     # line whose spine end is more than half the page away from the spine has no curl in it, whatever its fit
@@ -90,10 +103,10 @@ def _vertical_field(lines, ch, w, spine, gw, gh, sc):
     return cv2.GaussianBlur(dy, (0, 0), 3), len(have)
 
 
-def _horizontal_scale(m, ch, w, spine, sc, reach=.25, max_s=1.6):
+def _horizontal_scale(m, ch, w, spine, sc, reach=.25, max_s=1.6, cc=None):
     """Stretch factor per input column (full resolution width w*sc): 1 away from the spine; > 1 where glyphs are
     narrower than the page's typical glyph (CJK glyphs are close to square)."""
-    n, _, st, cen = cv2.connectedComponentsWithStats(m.astype(np.uint8), connectivity=8)
+    n, st, cen = cc or components(m)
     ok = [(cen[i][0], st[i, 2] / st[i, 3]) for i in range(1, n)
           if .7 * ch <= st[i, 3] <= 1.4 * ch and .4 * ch <= st[i, 2] <= 1.6 * ch]
     if len(ok) < 30:
@@ -110,7 +123,7 @@ def _horizontal_scale(m, ch, w, spine, sc, reach=.25, max_s=1.6):
     return cv2.resize(s.reshape(1, -1), (int(w * sc), 1), interpolation=cv2.INTER_LINEAR).ravel()
 
 
-def _shade_scale(small, m, ch, spine, sc, reach=.3, max_s=2.5, k=None):
+def _shade_scale(small, m, ch, spine, sc, reach=.3, max_s=2.5, k=None, cc=None):
     """Stretch per input column from the binding shadow, its amount from the glyphs.
     Where the paper turns away from the glass it is both darker and narrower (both by the cosine of its tilt, to a
     first approximation; the lamp also falls off, so the shadow deepens faster): u(x) = paper / brightness - 1 has
@@ -125,7 +138,7 @@ def _shade_scale(small, m, ch, spine, sc, reach=.3, max_s=2.5, k=None):
     u = np.clip(paper / np.maximum(prof, 1) - 1, 0, None)
     far = np.arange(w) > reach * w if spine == "left" else np.arange(w) < (1 - reach) * w
     u[far] = 0
-    n, _, st, cen = cv2.connectedComponentsWithStats(m.astype(np.uint8), connectivity=8)
+    n, st, cen = cc or components(m)
     ok = [(cen[i][0], st[i, 2] / st[i, 3]) for i in range(1, n)
           if .7 * ch <= st[i, 3] <= 1.4 * ch and .2 * ch <= st[i, 2] <= 1.6 * ch]
     if k is not None:
@@ -147,18 +160,20 @@ def _shade_scale(small, m, ch, spine, sc, reach=.3, max_s=2.5, k=None):
 FIT_MIN = 20     # glyphs in the shadow (u > .2) that make the shadow fit trustworthy enough to go below k_min
 
 
-def dewarp(gray, spine, scale=2, stretch=True, method="glyphs", k=None, k_min=0.0, vertical=True):
+def dewarp(gray, spine, scale=2, stretch=True, method="glyphs", k=None, k_min=0.0, vertical=True, render=True):
     """gray: one page. spine: "left" (right-hand page) or "right". vertical=False: glyphs widened only, lines not
     moved (info still reports the bend it measured, dy_measured). Returns (out, map_x, map_y, info);
-    map_x/map_y are the backward tables on the STEP grid of the output (geometry.Record.warp)."""
+    map_x/map_y are the backward tables on the STEP grid of the output (geometry.Record.warp).
+    render=False: out is None (the tables only: apply(gray, map_x, map_y, (info["width_out"], H)) gives it)."""
     H, W = gray.shape
     small = cv2.resize(gray, (W // scale, H // scale), interpolation=cv2.INTER_AREA)
     m = flatten(small) < 150
-    ch = char_height(m)
+    cc = components(m)                                  # one labelling of m for every measure below
+    ch = char_height(m, cc)
     info = dict(char_px=ch * scale, lines=0, stretch_max=1.0, dy_max=0.0)
     if not ch:
         return gray.copy(), None, None, info
-    lines = text_lines(m, ch, spine=spine, near=SHORT_NEAR * small.shape[1])
+    lines = text_lines(m, ch, spine=spine, near=SHORT_NEAR * small.shape[1], cc=cc)
     gw, gh = -(-W // STEP) + 1, -(-H // STEP) + 1
     dy, nl = _vertical_field(lines, ch, W, spine, gw, gh, scale)
     info["lines"] = nl
@@ -168,23 +183,23 @@ def dewarp(gray, spine, scale=2, stretch=True, method="glyphs", k=None, k_min=0.
     if not stretch:
         s = np.ones(W, np.float32)
     elif method == "shade":
-        s, info["k"], _ = _shade_scale(small, m, ch, spine, scale, k=k)
+        s, info["k"], _ = _shade_scale(small, m, ch, spine, scale, k=k, cc=cc)
     elif method == "both":
         # the larger of the two per column: the shadow reaches the last glyphs at the spine, the glyphs catch a page
         # whose shadow fit fails; k_min: the least amount on the shadow, only where too few glyphs in the shadow were
         # measured to fit it (FIT_MIN). Where enough were and they are not squeezed, the deep shadow is lighting, not
         # a turned page: forcing k_min stretched them up to 1.7x and smeared them (2009 last spread, 0.1.1b1 trial
         # 2026-11-30: fit 0.07 on 20+ glyphs, k_min 0.5)
-        s1 = _horizontal_scale(m, ch, small.shape[1], spine, scale)
-        s2, kf, nfit = _shade_scale(small, m, ch, spine, scale, k=k)
+        s1 = _horizontal_scale(m, ch, small.shape[1], spine, scale, cc=cc)
+        s2, kf, nfit = _shade_scale(small, m, ch, spine, scale, k=k, cc=cc)
         info["k_fit"], info["k_glyphs"] = kf, nfit
         if k is None and kf < k_min and nfit < FIT_MIN:
-            s2, kf, _ = _shade_scale(small, m, ch, spine, scale, k=k_min)
+            s2, kf, _ = _shade_scale(small, m, ch, spine, scale, k=k_min, cc=cc)
         info["k"] = kf
         n = min(len(s1), len(s2))
         s = np.maximum(s1[:n], s2[:n])
     else:
-        s = _horizontal_scale(m, ch, small.shape[1], spine, scale)
+        s = _horizontal_scale(m, ch, small.shape[1], spine, scale, cc=cc)
     s = s[:W] if len(s) >= W else np.pad(s, (0, W - len(s)), constant_values=1)
     X = np.concatenate([[0], np.cumsum(s)])                     # output x of each input column edge
     Wout = int(round(X[-1]))
@@ -198,10 +213,19 @@ def dewarp(gray, spine, scale=2, stretch=True, method="glyphs", k=None, k_min=0.
     dy_at = np.stack([np.interp(xin, np.arange(gw) * STEP, dy[r]) for r in range(gh)]).astype(np.float32)
     my = (yo[:, None] + dy_at).astype(np.float32)
     # the grid spans (g-1)*STEP pixels end to end (>= the image), so resize to that span and cut
+    if not render:
+        return None, mx, my, info
     fx = cv2.resize(mx, ((gwo - 1) * STEP + 1, (gh - 1) * STEP + 1), interpolation=cv2.INTER_LINEAR)[:H, :Wout]
     fy = cv2.resize(my, ((gwo - 1) * STEP + 1, (gh - 1) * STEP + 1), interpolation=cv2.INTER_LINEAR)[:H, :Wout]
     out = cv2.remap(gray, fx, fy, cv2.INTER_CUBIC, borderMode=cv2.BORDER_CONSTANT, borderValue=255)
     return out, mx, my, info
+
+
+def level(my):
+    """The map_y of dewarp(..., vertical=False) from that of the same page measured with vertical=True: the field
+    zeroed, each row at its own y (the horizontal stretch, map_x, is the same either way)."""
+    gh, gw = my.shape
+    return np.repeat((np.arange(gh) * STEP).astype(np.float32)[:, None], gw, axis=1)
 
 
 def apply(img, mx, my, size, s=1.0):

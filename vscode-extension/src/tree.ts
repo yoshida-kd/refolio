@@ -16,7 +16,7 @@ export interface Job {
     message?: string;
 }
 
-type Setting = 'folder' | 'name' | 'sr' | 'ocr' | 'compact' | 'quality';
+type Setting = 'folder' | 'name' | 'sr' | 'ocr' | 'compact' | 'fast' | 'quality';
 
 type Node =
     | { kind: 'status' }
@@ -53,7 +53,7 @@ export class Tree implements vscode.TreeDataProvider<Node> {
             return this.jobs.length ? [...top, { kind: 'jobs' }] : top;
         }
         if (n.kind === 'settings') {
-            return (['folder', 'name', 'sr', 'ocr', 'compact', 'quality'] as Setting[]).map((which) => ({ kind: 'setting', which }));
+            return (['folder', 'name', 'sr', 'ocr', 'compact', 'fast', 'quality'] as Setting[]).map((which) => ({ kind: 'setting', which }));
         }
         if (n.kind === 'jobs') {
             return [...this.jobs].reverse().map((job) => ({ kind: 'job', job }));
@@ -166,6 +166,12 @@ export class Tree implements vscode.TreeDataProvider<Node> {
                 value = onOff(conf.get<boolean>('compact', true));
                 command = 'refolio.toggleCompact';
                 icon = 'fold';
+                break;
+            case 'fast':
+                label = vscode.l10n.t('Speed first');
+                value = onOff(conf.get<boolean>('fast', false));
+                command = 'refolio.toggleFast';
+                icon = 'rocket';
                 break;
             default:
                 label = vscode.l10n.t('Image quality');

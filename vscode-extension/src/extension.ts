@@ -27,6 +27,7 @@ export function activate(context: vscode.ExtensionContext): void {
         vscode.commands.registerCommand('refolio.toggleSuperResolution', () => toggle('superResolution')),
         vscode.commands.registerCommand('refolio.toggleTextLayer', () => toggle('textLayer')),
         vscode.commands.registerCommand('refolio.toggleCompact', () => toggle('compact')),
+        vscode.commands.registerCommand('refolio.toggleFast', () => toggle('fast')),
         vscode.commands.registerCommand('refolio.setQuality', () => setQuality()),
         vscode.commands.registerCommand('refolio.setup', () => setup()),
         vscode.commands.registerCommand('refolio.doctor', () => doctor(false)),
@@ -128,7 +129,7 @@ function rule(): OutputRule {
     return { folder: conf.get<string>('outputFolder', ''), name: conf.get<string>('outputName', DEFAULT_NAME) };
 }
 
-interface MakeOptions { quality: number; useSr: boolean; useOcr: boolean; compact: boolean; size: string }
+interface MakeOptions { quality: number; useSr: boolean; useOcr: boolean; compact: boolean; fast: boolean; size: string }
 
 /** Before a run: installs, after asking, what the settings turn on (once a session). */
 async function prepare(): Promise<MakeOptions> {
@@ -147,6 +148,7 @@ async function prepare(): Promise<MakeOptions> {
         await setupOcr();
     }
     return { quality: conf.get<number>('quality', 80), useSr, useOcr, compact: conf.get<boolean>('compact', true),
+        fast: conf.get<boolean>('fast', false),
         size: conf.get<string>('paperSize', 'auto') };
 }
 
@@ -166,7 +168,9 @@ async function makeOne(src: string, dst: string, opts: MakeOptions,
     try {
         fs.mkdirSync(path.dirname(dst), { recursive: true });
         const args = ['make', src, dst, '--quality', String(opts.quality), '--sr', opts.useSr ? 'auto' : 'off',
-            '--ocr', opts.useOcr ? 'auto' : 'off', '--size', opts.size, '--compact', opts.compact ? 'on' : 'off'];
+            '--ocr', opts.useOcr ? 'auto' : 'off', '--size', opts.size, '--compact', opts.compact ? 'on' : 'off',
+            // only when on: a refolio older than the option (the CLI set up for an earlier extension) still runs
+            ...(opts.fast ? ['--fast', 'on'] : [])];
         const r = await run<MakeResult>(args, {
             token,
             onProgress: (p) => {
@@ -418,9 +422,9 @@ async function setOutputName(): Promise<void> {
     }
 }
 
-async function toggle(key: 'superResolution' | 'textLayer' | 'compact'): Promise<void> {
+async function toggle(key: 'superResolution' | 'textLayer' | 'compact' | 'fast'): Promise<void> {
     const conf = vscode.workspace.getConfiguration('refolio');
-    await setConf(key, !conf.get<boolean>(key, key !== 'textLayer'));
+    await setConf(key, !conf.get<boolean>(key, key !== 'textLayer' && key !== 'fast'));
 }
 
 async function setQuality(): Promise<void> {

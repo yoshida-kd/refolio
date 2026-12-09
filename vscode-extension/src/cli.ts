@@ -32,6 +32,8 @@ export interface MakeResult {
     sr: SrStats | null;
     /** null with --layout off */
     layout: LayoutInfo | null;
+    /** the GPU the grain was smoothed on (make --gpu), or null: on the CPU */
+    gpu: string | null;
 }
 
 export interface LayoutInfo {
