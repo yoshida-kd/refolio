@@ -20,9 +20,11 @@ def _thin(st, ch, thin, at_edge=False):
     return narrow and (at_edge or (st[:, 3] > 1.2 * ch).sum() >= 2)
 
 
-def _edge_strips(st, ch, sides=(1, -1), gap=2, span=2.5, thin=.8, width=None, edge=.03, hairline=.3, wide_span=6):
+def _edge_strips(st, ch, sides=(1, -1), gap=2, span=2.5, thin=.8, width=None, edge=.03, hairline=.3, wide_span=6,
+                 edge_span=8):
     """Components in a strip at either side of the page that is no wider than `span` glyphs (`wide_span` when nine
-    in ten of its pieces are hairlines, under `hairline` glyph wide), stands `gap` glyphs or
+    in ten of its pieces are hairlines, under `hairline` glyph wide; `edge_span` when it starts against the paper's
+    edge, within `edge` of the width), stands `gap` glyphs or
     more apart from the rest and is made of thin pieces (_thin): the stripes of the book's other
     pages at the edge of a copy, which the copier breaks into glyph-tall pieces (test book 2013, 2026-11-29: they made the text block the whole paper, 150 mm wide on a
     155 mm page, on most left pages; two stripes with their grey edges were up to 1.8 glyphs wide). The text block only
@@ -47,7 +49,11 @@ def _edge_strips(st, ch, sides=(1, -1), gap=2, span=2.5, thin=.8, width=None, ed
             # a band of hairlines may be wider: the stripes of many pages side by side (METI 2010 index_24_L, 3.3
             # glyphs wide, 90% of its pieces under .21 glyph wide; the text block began in it and the margin kept it)
             hair = (s[o[:k], 2] <= hairline * ch).mean() >= .9
-            if reach[k - 1] - near[o][0] > (wide_span if hair else span) * ch or k >= .2 * len(st) \
+            # so may a strip against the paper's edge: the grain and the paper's edge line of a dark outer edge with
+            # specks of the corner's shadow beside it, 4.2 to 6.4 glyphs wide (METI 1971 138_L, 2015 162_L, 2021 374_L:
+            # the text block began at the paper's edge and the page came out up to 6% smaller, 0.2.0)
+            lim = edge_span if at_edge else wide_span if hair else span
+            if reach[k - 1] - near[o][0] > lim * ch or k >= .2 * len(st) \
                     or not _thin(s[o[:k]], ch, thin, at_edge):
                 break
             out[live[o[:k]]] = True

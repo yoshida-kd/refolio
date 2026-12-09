@@ -166,6 +166,9 @@ def _parser():
     a.add_argument("--quality", type=int, default=90)
     a.add_argument("--workers", type=int)
     a.add_argument("--plain", help="folder for the same pages as scanned (no cleanup), on the same place")
+    a.add_argument("--compact", nargs="?", const="on", default="off", choices=["on", "off"],
+                   help="grey pages as 4-tone PNGs (2 bits; same names, .png), about a quarter of the JPEG's size; "
+                        "pages with photos and the --plain pages stay JPEG (default off)")
     a.add_argument("--dewarp", choices=["auto", "on", "off"], default="off",
                    help="widen the glyphs squeezed by the page curl at the spine (auto: where visible); such pages get "
                         "a grid map (grid/<name>.json beside the map)")
@@ -415,7 +418,8 @@ def _run(args, out):
         rows, info = layout_images(paths, args.out, args.size, args.dpi, args.src_dpi, args.deskew == "on",
                                    args.binding, args.quality, args.workers,
                                    lambda d, n, st: out.progress(d, n, stage=st), args.plain, args.dewarp,
-                                   os.path.join(os.path.dirname(os.path.abspath(path)), "grid"), bool(gpu_name))
+                                   os.path.join(os.path.dirname(os.path.abspath(path)), "grid"), bool(gpu_name),
+                                   args.compact == "on")
         _write(rows, path)
         out.result(dict(out=args.out, map=path, pages=len(rows), gpu=gpu_name, **info))
 

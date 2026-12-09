@@ -580,3 +580,18 @@ def test_open_line_matches_opencv():
             n = int(rng.integers(1, (h if axis == 0 else w) + 3))
             ker = np.ones((n, 1) if axis == 0 else (1, n), np.uint8)
             assert np.array_equal(open_line(d, n, axis), cv2.morphologyEx(d, cv2.MORPH_OPEN, ker))
+
+
+def test_png_tones_round_trip(tmp_path):
+    """layout --compact: the 2-bit PNG reads back as the 4 tones of make --compact (0, 85, 170, 255), any width."""
+    import cv2
+    import numpy as np
+    from refolio.book import write_png_tones
+    rng = np.random.default_rng(0)
+    for w in (1, 6, 33):
+        g = rng.integers(0, 256, (7, w), dtype=np.uint8)
+        p = tmp_path / f"t{w}.png"
+        write_png_tones(str(p), g)
+        back = cv2.imread(str(p), cv2.IMREAD_UNCHANGED)
+        want = (((g.astype(np.uint16) * 3 + 127) // 255) * 85).astype(np.uint8)
+        assert back.dtype == np.uint8 and np.array_equal(back, want)

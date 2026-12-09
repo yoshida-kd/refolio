@@ -53,14 +53,37 @@ def _encode(out, quality, compact=False, fast=False):
     fast: zlib level 6 instead of 9 (12-08, METI 2009 10 pages: 2.06 -> 0.21 s, 7% larger; the same pixels)."""
     h, w = out.shape[:2]
     if compact and out.ndim == 2 and not _photo(out):
-        q = ((out.astype(np.uint16) * 3 + 127) // 255).astype(np.uint8)
-        q = np.pad(q, ((0, 0), (0, -w % 4)))
-        packed = (q[:, 0::4] << 6) | (q[:, 1::4] << 4) | (q[:, 2::4] << 2) | q[:, 3::4]
-        packed = zlib.compress(packed.tobytes(), 6 if fast else 9)
+        packed = zlib.compress(_tones(out).tobytes(), 6 if fast else 9)
         if compact == "ocr":                                 # the page in full tones, for the text layer only
             return w, h, 4, packed, cv2.imencode(".jpg", out, [cv2.IMWRITE_JPEG_QUALITY, 95])[1].tobytes()
         return w, h, 4, packed
     return w, h, out.ndim, cv2.imencode(".jpg", out, [cv2.IMWRITE_JPEG_QUALITY, quality])[1].tobytes()
+
+
+def _tones(out):
+    """The 4 tones of _encode compact (0, 85, 170, 255) as 2-bit values, packed 4 to a byte, most significant first."""
+    h, w = out.shape
+    q = ((out.astype(np.uint16) * 3 + 127) // 255).astype(np.uint8)
+    q = np.pad(q, ((0, 0), (0, -w % 4)))
+    return (q[:, 0::4] << 6) | (q[:, 1::4] << 4) | (q[:, 2::4] << 2) | q[:, 3::4]
+
+
+def write_png_tones(path, out, level=9):
+    """A grey page as a PNG of 2-bit grey (the 4 tones of _encode compact; a PNG reader shows them as 0, 85, 170,
+    255): a third of the JPEG's size on a cleaned page (METI 2003: about 1068 -> 247 KB a page). OpenCV writes no
+    2-bit PNG, so the file is written here."""
+    import struct
+    h, w = out.shape
+    packed = _tones(out)
+    raw = np.empty((h, packed.shape[1] + 1), np.uint8)
+    raw[:, 0] = 0                                            # filter: none
+    raw[:, 1:] = packed
+
+    def chunk(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data) & 0xFFFFFFFF)
+    with open(path, "wb") as fh:
+        fh.write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 2, 0, 0, 0, 0))
+                 + chunk(b"IDAT", zlib.compress(raw.tobytes(), level)) + chunk(b"IEND", b""))
 
 
 def _one(job):
@@ -481,7 +504,8 @@ def _layout_page(job):
     """Pass 2: the cleaned page placed on the paper (layout.put); also the ink left outside the paper (all of it, and
     the part inside the box of the page's marks: 0 unless a mark was missed)."""
     from .layout import put
-    tmp, dst, part, placed, quality, plain_dst = job
+    tmp, dst, part, placed, quality, plain_dst = job[:6]
+    compact = job[6] if len(job) > 6 else False
     cv2.setNumThreads(1)
     c = cv2.imread(tmp, cv2.IMREAD_UNCHANGED)
     out = put(c, placed)
@@ -494,17 +518,24 @@ def _layout_page(job):
     inside = np.zeros_like(off)
     for b in boxes:
         inside |= (xs >= b[0]) & (xs < b[2]) & (ys >= b[1]) & (ys < b[3])
-    cv2.imwrite(dst, out, [cv2.IMWRITE_JPEG_QUALITY, quality])
+    # compact: a grey page in 4 tones (PNG, the name's extension .png), from these pixels, not from a JPEG; a page with
+    # smooth grey areas (_photo) stays JPEG, as in make --compact
+    if compact and out.ndim == 2 and not _photo(out):
+        write_png_tones(os.path.splitext(dst)[0] + ".png", out)
+    else:
+        cv2.imwrite(dst, out, [cv2.IMWRITE_JPEG_QUALITY, quality])
     os.remove(tmp)
     if plain_dst:                                            # the same page as scanned, on the same place
         src = tmp[:-4] + "_plain.png"
+        # always JPEG, compact or not: in 4 tones the glyphs in the binding shadow broke up (METI 2009 84_R「1.」,
+        # 12-09), the scan's paper being grey there
         cv2.imwrite(plain_dst, put(cv2.imread(src, cv2.IMREAD_UNCHANGED), placed), [cv2.IMWRITE_JPEG_QUALITY, quality])
         os.remove(src)
     return int(off.sum()), int((off & inside).sum())
 
 
 def layout_images(paths, out_dir, size="auto", dpi=400, src_dpi=None, deskew=True, binding="left", quality=90,
-                  workers=None, progress=None, plain_dir=None, dewarp="off", grid_dir=None, gpu=False):
+                  workers=None, progress=None, plain_dir=None, dewarp="off", grid_dir=None, gpu=False, compact=False):
     """Page images already cut out of spreads (names ending in _L / _R: left / right page; others single pages) ->
     the same pages on one paper size for the book, as JPEGs of the same names in out_dir. No split and no dewarp, so
     each page's map is affine: returns (rows, info), a row per image with name, src_w, src_h, out_w, out_h and a..f
@@ -518,7 +549,10 @@ def layout_images(paths, out_dir, size="auto", dpi=400, src_dpi=None, deskew=Tru
     0.1.4 left them bent: its fit made straight lines wavy, METI 2019 92_L 企画係長). Such a page's map is not affine:
     its row names a grid file (grid: JSON in grid_dir, default out_dir/grid) with the output point of every GRID_STEP-th source pixel (x: [row][column], y likewise; a point in between, bilinearly), and its
     a..f are the closest affine, for a reader that does not use the grid.
-    gpu: the grain smoothing on the GPU (as process_pdf's gpu)."""
+    gpu: the grain smoothing on the GPU (as process_pdf's gpu).
+    compact: grey pages as 2-bit PNGs in 4 tones (write_png_tones; the same names with .png), about a quarter of the
+    JPEG's size; a page with photo-like grey areas (_photo) stays JPEG; the plain pages stay JPEG.
+    The map and the grids do not change."""
     from .layout import GRID_STEP, fit_affine, page_map, place_grid, plan
     workers = workers or default_workers()
     os.environ["REFOLIO_GPU"] = "1" if gpu else "0"           # read by illum._nlm here and in the workers (spawned)
@@ -545,7 +579,7 @@ def layout_images(paths, out_dir, size="auto", dpi=400, src_dpi=None, deskew=Tru
         pages.sort(key=lambda d: d["scan"])
         stem = lambda j: os.path.splitext(os.path.basename(paths[j]))[0] + ".jpg"   # noqa: E731
         jobs = [(pngs[p["scan"]], os.path.join(out_dir, stem(p["scan"])), analyses[p["scan"]]["parts"][0], p, quality,
-                 os.path.join(plain_dir, stem(p["scan"])) if plain_dir else None) for p in pages]
+                 os.path.join(plain_dir, stem(p["scan"])) if plain_dir else None, compact) for p in pages]
         rows = []
         for i, ((lost, lost_text), p) in enumerate(zip(ex.map(_layout_page, jobs), pages)):
             j = p["scan"]

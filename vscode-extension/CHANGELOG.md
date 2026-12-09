@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.2.1 — refolio 0.2.1
+
+- `refolio layout --compact`: grey pages as PNGs in 4 tones (2 bits, the same name with .png; pages with photographs
+  stay JPEG, and so do the `--plain` pages), about a quarter of the JPEG's size (METI 2009: 1084 -> 255 KB a page).
+  Off by default; the map and grids do not change.
+- `refolio layout`: a dark outer edge (the paper's edge line, its grain and the corner's shadow) no longer counts as
+  print. In 0.2.0 it made the text block start at the paper's edge on some pages, which came out up to 6% smaller
+  and pushed toward the spine (METI 1971 138_L, 2007 140_L, 2015 162_L, 2021 182_L / 374_L).
+
 ## 0.2.0 — refolio 0.2.0
 
 - Page curl: a short line of 3-4 glyphs at the spine whose fit turned back between its glyphs (a kana paragraph with

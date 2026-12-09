@@ -342,9 +342,10 @@ def ink_box(view_img, side="S", text=None, q=4, dark=128):
     margins.text_box missed: METI 2009 104_R, 114_R, 2026-12-01), and blocks with white glyphs in them (a thumb tab).
     Glyph-sized: at least half a glyph high or wide, .35 glyph across, at most 3 glyphs high and 8 wide. Not counted:
     what the cleanup left of the other pages' edges (thin pieces stacked one above another, specks, dark bands),
-    marks touching the top or bottom edge (the dark wedge where the page lifts) and, but for a tab, the outer edge of
-    a half of a spread (side L / R); counting those reduced 45 of 306 pages by up to 9% to keep that dirt on the
-    paper. None if there is nothing."""
+    marks touching the top or bottom edge (the dark wedge where the page lifts), but for a tab, the outer edge of
+    a half of a spread (side L / R) and, given the text block, the marks in its outer corners (beyond it by more than
+    2 glyphs on the outer side, and above or below it); counting those reduced 45 of 306 pages by up to 9% to keep
+    that dirt on the paper. None if there is nothing."""
     g = view_img if view_img.ndim == 2 else cv2.cvtColor(view_img, cv2.COLOR_BGR2GRAY)
     h, w = g.shape
     small = (cv2.resize((g < dark).astype(np.uint8) * 255, (max(1, w // q), max(1, h // q)),
@@ -359,6 +360,14 @@ def ink_box(view_img, side="S", text=None, q=4, dark=128):
         if y == 0 or y + bh >= small.shape[0]:
             continue
         outer = (side == "L" and x == 0) or (side == "R" and x + bw >= small.shape[1])
+        if text and side in ("L", "R") and not outer:
+            # nor the outer corners' dirt: beyond the text block's outer side by more than 2 glyphs and above or below
+            # it (the other pages' edges in the corner's shadow, left by the cleanup as two dark blobs side by side:
+            # METI 2015 162_L, 2007 140_L, 2021 182_L; the page came out up to 5% smaller, 0.2.0). A running head or
+            # a page number is level with the block's edge or inside it
+            tx0, ty0, tx1, ty1 = (v / q for v in text)
+            beyond = x + bw < tx0 - 2 * ch if side == "L" else x > tx1 + 2 * ch
+            outer = beyond and (y + bh < ty0 or y > ty1)
         if max(bw, bh) >= .5 * ch and min(bw, bh) >= .35 * ch and bh <= 3 * ch and bw <= 8 * ch and not outer:
             cand.append(i)
     if cand:
