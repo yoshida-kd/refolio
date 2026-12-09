@@ -49,6 +49,9 @@ let loading = null;       // doc の読み込みの仕事（捨てるときは�
 let rendering = false;
 let pending = null;       // 描いている最中に次の PDF が来たとき
 let pendingLayout = false; // 描いている最中に倍率が変わったとき
+// Octavo's preview: which source the panel shows ('state'), kept in the webview state with the scroll, so that the
+// panel restored after a reload can be rebuilt by Octavo
+let src = (vscode.getState() || {}).src;
 let follow = true;        // 原稿のカーソルにスクロールを合わせるか（拡張機能が決める）
 let pendingSync = null;   // 描いている最中に来た「ここへ」（描き終えてから合わせる）
 const followBtn = document.getElementById('follow');
@@ -479,7 +482,7 @@ async function layout(pages, keep, shown, stretch = false) {
 
 function finish() {
   rendering = false;
-  if (pending) { const b = pending; pending = null; render(b); }
+  if (pending) { const b = pending; pending = null; render(b.data, b.timing); }
   else if (pendingLayout) { pendingLayout = false; relayout(); }
   else if (pendingSync) { const m = pendingSync; pendingSync = null; applySync(m); }
 }
@@ -543,9 +546,12 @@ async function buildOutline() {
 }
 let outlineDests = [];
 
-async function render(data) {
-  if (rendering) { pending = data; return; }
+// timing: Octavo's preview (Refolio's viewer API) sends how long the build took; the time to show the first page is
+// added and sent back
+async function render(data, timing) {
+  if (rendering) { pending = { data, timing }; return; }
   rendering = true;
+  const t0 = performance.now();
   pendingLayout = false;                      // 新しい PDF はいまの倍率で並べるので、並べ直しは要らない
   const keep = ratio();
   try {
@@ -585,6 +591,7 @@ async function render(data) {
     message.classList.remove('on');
     report(true);
     buildOutline();
+    if (timing) vscode.postMessage({ type: 'timing', text: `${timing}; shown in ${Math.round(performance.now() - t0)} ms` });
   } catch (e) {
     show_error(String(e && e.message ? e.message : e));
   } finally {
@@ -739,7 +746,7 @@ function report(force) {
   const zoom = Math.round((slots[i] ? slots[i].vp.scale : 1) * 100);
   const label = pageLabels && pageLabels[i] && pageLabels[i] !== String(i + 1) ? pageLabels[i] : null;
   pagesLabel.textContent = (label ? `${label} (${i + 1})` : String(i + 1)) + ' / ' + doc.numPages;
-  vscode.setState({ page: i, frac: a ? a.frac : 0, scale });
+  vscode.setState({ page: i, frac: a ? a.frac : 0, scale, src });
   const key = `${i}/${doc.numPages}/${zoom}/${scale}`;
   if (!force && key === reported) return;
   reported = key;
@@ -769,7 +776,13 @@ window.addEventListener('message', (ev) => {
   if (m.type === 'pdf') {
     label.textContent = m.label || '';
     // 拡張機能がバイト列のまま送れば、そのまま使う（base64 は古い送り方。Octavo の版が送ってきても読める）
-    render(typeof m.data === 'string' ? b64(m.data) : m.data instanceof Uint8Array ? m.data : new Uint8Array(m.data));
+    // a Node Buffer posted as is arrives as JSON, {type: 'Buffer', data: [...]} (VS Code over Remote-SSH: Octavo's
+    // first try showed an empty PDF); the host should send a plain Uint8Array, but that form is read too
+    const d = m.data && m.data.type === 'Buffer' && Array.isArray(m.data.data) ? m.data.data : m.data;
+    render(typeof d === 'string' ? b64(d) : d instanceof Uint8Array ? d : new Uint8Array(d), m.timing);
+  } else if (m.type === 'state') {
+    src = m.src;
+    vscode.setState({ ...(vscode.getState() || {}), src });
   } else if (m.type === 'error') {
     show_error(m.message || '');
   } else if (m.type === 'busy') {

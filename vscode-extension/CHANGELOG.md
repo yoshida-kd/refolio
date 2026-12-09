@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.2 — refolio 0.2.2
+
+- `refolio layout`: the side line of a printed frame in the outer margin (an advert's box) is kept again; 0.2.1 wiped
+  it with the margin once the margin's dirt no longer widened the text block (METI 1971 / 2014 / 2016 index_0_L).
+- PDF viewer: the same viewer as Octavo 0.8.2's preview (Octavo ships a copy of it). It keeps which source a preview
+  shows, reports how long the first pages took, and reads a PDF sent as a Node Buffer's JSON form.
+
 ## 0.2.1 — refolio 0.2.1
 
 - `refolio layout --compact`: grey pages as PNGs in 4 tones (2 bits, the same name with .png; pages with photographs

@@ -4,6 +4,10 @@
 // pdfjs-dist at the same version. Since 2026-12-08 preview.js draws pages lazily (only near the screen) and takes the
 // PDF as bytes (base64 still read); Octavo's copy has not followed.
 // Octavo's extra controls (follow the cursor, the stale-analysis band) exist in the page but stay hidden here.
+// Shared with Octavo (12-09): Octavo ships a pinned copy of media/preview.js and preview.css, unchanged, with its own
+// host html (the in-page bar shown) and its own messages (pdf with timing, state, sync, follow, busy, stale). So the two
+// files carry no Refolio-only assumption (what is hidden here is hidden by this html), the message protocol stays
+// backward compatible, and Octavo's session is told when they change, to copy them again.
 // Which of the two viewers opens a PDF is decided in viewer.ts (the same rule as in Octavo).
 import * as path from 'path';
 import * as vscode from 'vscode';

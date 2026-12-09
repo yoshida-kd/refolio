@@ -616,6 +616,19 @@ def clear_outer(view_img, part, s=1.0, dark=160, pad=.02):
     if len(glyph):
         reach = glyph[:, 0].min() if left else bw - (glyph[:, 0] + glyph[:, 2]).max()
         limit = min(limit, reach * q - p)
+    # nor past a printed frame or rule: ink joined to what lies 2 glyphs or more inside the text block (an advert's
+    # box, its side line in the margin and its top and bottom lines running into the block: METI 2014 index_0_L lost
+    # the side line once the text block no longer reached it, 0.2.1). The edges of the other pages never run into the
+    # text; the dark corners touching the top or bottom edge are left out
+    fn, _, fs, _ = cv2.connectedComponentsWithStats(m.astype(np.uint8), connectivity=8)
+    fs = fs[1:]
+    sw_ = small.shape[1]
+    into = fs[:, 0] + fs[:, 2] >= t[0] / q + 2 * ch if left else fs[:, 0] <= t[2] / q - 2 * ch
+    out_ = fs[:, 0] < limit / q if left else fs[:, 0] + fs[:, 2] > sw_ - limit / q
+    frame = fs[into & out_ & (fs[:, 1] > 1) & (fs[:, 1] + fs[:, 3] < small.shape[0] - 1) & (fs[:, 3] >= 3 * ch)]
+    if len(frame):
+        reach = frame[:, 0].min() if left else sw_ - (frame[:, 0] + frame[:, 2]).max()
+        limit = min(limit, reach * q - p)
     # the wipe never cuts a mark in two: its edge moves to `pad` short of any mark it would cross (2009 108_L, 144_L:
     # the first glyph of a line stood out of the text block's 1st percentile and lost its left half). The marks are
     # joined over a third of a glyph first: at 1/4 a glyph's thin strokes fade and it falls apart into pieces
