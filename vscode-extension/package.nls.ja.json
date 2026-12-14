@@ -1,5 +1,6 @@
 {
-  "extension.description": "製本された本のスキャンを、字の形を変えずに、見やすく検索できる PDF にします。",
+  "extension.displayName": "Refolio: スキャンの手直しと速い PDF ビューア",
+  "extension.description": "大きな PDF もすぐ開く、速い PDF ビューア（Remote-SSH でも）。製本された本のスキャンを、字の形を変えずに、見やすく検索できる PDF にします。",
   "view.main.name": "Refolio",
   "command.make.title": "綺麗な PDF にする",
   "command.setup.title": "セットアップ",

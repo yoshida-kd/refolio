@@ -57,12 +57,15 @@ def test_cli_ts_names_the_result_fields():
 
 
 def test_third_party_licenses_go_into_the_package():
-    """uv and pdf.js are shipped in the .vsix: their license texts must be there too (copy-pdfjs.mjs copies pdf.js's
-    and the notices at packaging; uv's are kept in third_party/uv)."""
+    """uv, PDFium (WebAssembly) and the Japanese font are shipped in the .vsix: their license texts must be there too
+    (fetch-pdfium.mjs copies PDFium's and the notices at packaging; uv's are kept in third_party/uv, the font's beside it)."""
     assert os.path.isfile(os.path.join(EXT, "third_party", "uv", "LICENSE-MIT"))
     assert os.path.isfile(os.path.join(EXT, "third_party", "uv", "LICENSE-APACHE"))
-    s = open(os.path.join(EXT, "scripts", "copy-pdfjs.mjs"), encoding="utf-8").read()
-    assert "'LICENSE'" in s and "THIRD_PARTY_NOTICES.md" in s
+    assert os.path.isfile(os.path.join(EXT, "third_party", "pdfium", "LICENSES.md"))
+    assert os.path.isfile(os.path.join(EXT, "media", "fonts", "OFL.txt"))
+    s = open(os.path.join(EXT, "scripts", "fetch-pdfium.mjs"), encoding="utf-8").read()
+    assert "LICENSES.md" in s and "THIRD_PARTY_NOTICES.md" in s
+    assert re.search(r"const SHA256 = '[0-9a-f]{64}'", s)                # the wasm is pinned
     ignore = open(os.path.join(EXT, ".vscodeignore"), encoding="utf-8").read()
     assert "third_party" not in ignore and "THIRD_PARTY" not in ignore
     uv = open(os.path.join(EXT, "bin", "UV_VERSION"), encoding="utf-8").read().split()[0] \

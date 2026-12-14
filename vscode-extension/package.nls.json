@@ -1,5 +1,6 @@
 {
-  "extension.description": "Turn scans of bound books into clean, searchable PDFs, without changing a glyph.",
+  "extension.displayName": "Refolio: Scan Cleanup and a Fast PDF Viewer",
+  "extension.description": "A fast PDF viewer that opens even huge PDFs at once, over Remote-SSH too. Turns scans of bound books into clean, searchable PDFs, without changing a glyph.",
   "view.main.name": "Refolio",
   "command.make.title": "Make a clean PDF",
   "command.setup.title": "Set up",

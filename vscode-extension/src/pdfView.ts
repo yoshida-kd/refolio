@@ -1,4 +1,4 @@
-// pdfView.ts — Refolio's PDF viewer (custom editor `refolio.pdf`), the same pdf.js screen as Octavo's `octavo.pdf`.
+// pdfView.ts — Refolio's PDF viewer (custom editor `refolio.pdf`), the same screen as Octavo's `octavo.pdf` (PDFium in WASM).
 //
 // media/preview.js, media/preview.css and scripts/copy-pdfjs.mjs began as copies of Octavo's (same author, MIT), with
 // pdfjs-dist at the same version. Since 2026-12-08 preview.js draws pages lazily (only near the screen) and takes the
@@ -9,10 +9,16 @@
 // files carry no Refolio-only assumption (what is hidden here is hidden by this html), the message protocol stays
 // backward compatible, and Octavo's session is told when they change, to copy them again.
 // Which of the two viewers opens a PDF is decided in viewer.ts (the same rule as in Octavo).
+import { promises as fsp } from 'fs';
 import * as path from 'path';
 import * as vscode from 'vscode';
 
 export const PDF_VIEW_TYPE = 'refolio.pdf';
+
+// A PDF larger than this, on a disk the extension host reads (scheme file: over Remote-SSH, the remote's), is sent as its
+// size: the viewer's PDFium asks for the byte ranges it reads ('read'), so the first page shows without the whole file
+// crossing the connection (docs/PLAN.md "ビューアを PDFium（WASM）へ").
+const PARTS_ABOVE = 8 * 1024 * 1024;
 
 function complete(bytes: Uint8Array): boolean {
     const tail = Buffer.from(bytes.subarray(Math.max(0, bytes.length - 1024))).toString('latin1');
@@ -149,13 +155,92 @@ export class PdfViewProvider implements vscode.CustomReadonlyEditorProvider {
                 void goToPage(shown);
             } else if (m?.type === 'password') {
                 void askPassword(shown, !!m.incorrect);
+            } else if (m?.type === 'read' && Array.isArray(m.ranges)) {
+                void serveRead(String(m.gen), m.ranges);
             }
         }), panel.onDidChangeViewState(() => focus()));
+
+        // the file read in parts: its version (mtime and size) is the mark the viewer sends back with each read, so that
+        // bytes of an older version never mix with a newer one (Octavo's request, 12-14)
+        let parts: { gen: string; file: Promise<fsp.FileHandle> } | undefined;
+        const closeParts = (): void => {
+            const old = parts;
+            parts = undefined;
+            void old?.file.then((h) => h.close(), () => undefined);
+        };
+        const serveRead = async (gen: string, ranges: unknown[]): Promise<void> => {
+            const p = parts;
+            if (!p || p.gen !== gen) {
+                return;                                  // an older version: the newer one is on its way
+            }
+            try {
+                const h = await p.file;
+                for (const r of ranges) {
+                    const [offset, length] = Array.isArray(r) ? r.map(Number) : [NaN, NaN];
+                    if (!(offset >= 0 && length > 0 && length <= 256 * 1024 * 1024)) {
+                        continue;
+                    }
+                    const data = new Uint8Array(length);
+                    const { bytesRead } = await h.read(data, 0, length, offset);
+                    if (parts !== p) {
+                        return;
+                    }
+                    post({ type: 'bytes', gen, offset, data: bytesRead === length ? data : data.subarray(0, bytesRead) });
+                }
+            } catch (e) {
+                if (parts === p) {
+                    post({ type: 'bytes', gen, error: vscode.l10n.t('Refolio: could not read {0}.', name) });
+                }
+            }
+        };
+        // a big local PDF: sent as its size (true), or false to send it whole
+        const loadParts = async (tries: number): Promise<boolean> => {
+            if (uri.scheme !== 'file') {
+                return false;
+            }
+            let st;
+            try {
+                st = await fsp.stat(uri.fsPath);
+            } catch {
+                return false;                            // the whole-file path reports the error and retries
+            }
+            if (st.size <= PARTS_ABOVE) {
+                return false;
+            }
+            const file = fsp.open(uri.fsPath, 'r');
+            let ok = false;
+            try {
+                const h = await file;
+                const tail = new Uint8Array(1024);
+                const { bytesRead } = await h.read(tail, 0, 1024, st.size - 1024);
+                ok = complete(tail.subarray(0, bytesRead));
+            } catch {
+                ok = false;
+            }
+            if (!ok) {
+                void file.then((h) => h.close(), () => undefined);
+                if (tries > 0) {
+                    later(tries - 1);                    // still being written
+                } else {
+                    post({ type: 'error', message: vscode.l10n.t('Refolio: could not read {0}.', name) });
+                }
+                return true;
+            }
+            closeParts();
+            const gen = `${st.mtimeMs}:${st.size}`;
+            parts = { gen, file };
+            post({ type: 'pdfFile', label: name, size: st.size, gen });
+            return true;
+        };
 
         const load = async (tries: number): Promise<void> => {
             if (closed) {
                 return;
             }
+            if (await loadParts(tries)) {
+                return;
+            }
+            closeParts();
             let bytes: Uint8Array;
             try {
                 bytes = await vscode.workspace.fs.readFile(uri);
@@ -190,6 +275,7 @@ export class PdfViewProvider implements vscode.CustomReadonlyEditorProvider {
                 this.showStatus();
             }
             clearTimeout(timer);
+            closeParts();
             subs.forEach((d) => d.dispose());
         });
         void load(10);
@@ -198,12 +284,12 @@ export class PdfViewProvider implements vscode.CustomReadonlyEditorProvider {
     private html(w: vscode.Webview): string {
         const n = nonce();
         const uri = (f: string): vscode.Uri => w.asWebviewUri(vscode.Uri.joinPath(this.media, f));
-        // pdf.js starts its worker from a blob: script-src by nonce, worker-src blob:
+        // PDFium's worker starts from a blob (engine.js): worker-src blob:
         const csp = [
             `default-src 'none'`,
             `img-src ${w.cspSource} blob: data:`,
             `style-src ${w.cspSource} 'unsafe-inline'`,
-            // wasm-unsafe-eval: pdf.js's JPEG 2000 / JBIG2 / colour-profile decoders are WebAssembly
+            // wasm-unsafe-eval: PDFium is WebAssembly
             `script-src 'nonce-${n}' ${w.cspSource} 'wasm-unsafe-eval'`,
             `worker-src ${w.cspSource} blob:`,
             `connect-src ${w.cspSource} blob:`,
@@ -288,4 +374,8 @@ async function askPassword(v: Shown, incorrect: boolean): Promise<void> {
             : vscode.l10n.t('The PDF is protected by a password. Enter it to open {0}.', v.name),
     });
     v.post({ type: 'password', password });
+    if (typeof password !== 'string') {
+        // the webview stops opening and shows nothing itself: the message is the host's (localised)
+        v.post({ type: 'error', message: vscode.l10n.t('{0} was not opened: no password was given.', v.name) });
+    }
 }

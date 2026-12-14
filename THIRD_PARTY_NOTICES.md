@@ -1,6 +1,6 @@
 # Third-party software
 
-Refolio itself is under the MIT License (`LICENSE`). It ships two programs by others in the VS Code extension, and
+Refolio itself is under the MIT License (`LICENSE`). It ships programs and a font by others in the VS Code extension, and
 installs or downloads others when you ask for them. Each keeps its own license.
 
 ## Shipped in the VS Code extension
@@ -8,10 +8,8 @@ installs or downloads others when you ask for them. Each keeps its own license.
 | Software | Version | License | Where |
 |---|---|---|---|
 | [uv](https://github.com/astral-sh/uv) (Astral Software Inc.) | 0.12.18 | MIT or Apache-2.0 | `bin/uv`; license texts in `third_party/uv/` |
-| [PDF.js](https://github.com/mozilla/pdf.js) (Mozilla Foundation) | 6.4.299 | Apache-2.0 | `media/pdfjs/`; license text in `media/pdfjs/LICENSE` |
-| Adobe CMaps (with PDF.js) | | BSD-3-Clause | `media/pdfjs/cmaps/`; license text in `media/pdfjs/cmaps/LICENSE` |
-| Foxit standard fonts (with PDF.js) | | BSD-3-Clause | `media/pdfjs/standard_fonts/`; `LICENSE_FOXIT` there |
-| OpenJPEG, PDFium JBIG2, qcms as WebAssembly (with PDF.js) | | BSD-2-Clause, BSD-3-Clause, MIT (PDF.js glue Apache-2.0 / BSD-2 / MIT) | `media/pdfjs/wasm/`; `LICENSE_*` there |
+| [PDFium](https://pdfium.googlesource.com/pdfium/) (The PDFium Authors) as WebAssembly, built by [pdfium-lib](https://github.com/paulocoutinhox/pdfium-lib) | chromium/8046 (pdfium-lib 8046d) | BSD-3-Clause; built in: FreeType (FTL), libjpeg-turbo (IJG, BSD-3-Clause, zlib), OpenJPEG (BSD-2-Clause), Little CMS (MIT), zlib, AGG 2.3, fast_float (MIT), dragonbox (BSL-1.0), Abseil (Apache-2.0); pdfium-lib and Emscripten glue MIT | `media/pdfium/`; license texts in `media/pdfium/LICENSES.md` |
+| [Noto Sans CJK JP](https://github.com/notofonts/noto-cjk) Regular (Adobe, Google), the JIS / CP932 characters only | 2.004 | SIL Open Font License 1.1 | `media/fonts/NotoSansJP-Regular.otf` (for PDFs whose Japanese fonts are not embedded); license text in `media/fonts/OFL.txt` |
 
 ## Installed from PyPI when Refolio is set up (`pip`/`uv`, not shipped)
 

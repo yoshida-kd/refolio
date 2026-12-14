@@ -1,9 +1,9 @@
 {
   "name": "refolio",
-  "displayName": "Refolio",
+  "displayName": "%extension.displayName%",
   "description": "%extension.description%",
-  "version": "0.2.2",
-  "refolioCli": "0.2.2",
+  "version": "0.2.3",
+  "refolioCli": "0.2.3",
   "publisher": "yoshida-kd",
   "license": "MIT",
   "repository": {
@@ -27,6 +27,10 @@
     "Visualization"
   ],
   "keywords": [
+    "pdf viewer",
+    "pdf preview",
+    "large pdf",
+    "remote-ssh",
     "scan",
     "pdf",
     "book scanner",
@@ -373,7 +377,8 @@
     ]
   },
   "scripts": {
-    "vscode:prepublish": "npm run compile && node scripts/copy-pdfjs.mjs && node --check media/preview.js",
+    "vscode:prepublish": "npm run compile && node scripts/fetch-pdfium.mjs && node --check media/preview.js && node --check media/engine.js && node --check media/pdfium_worker.js",
+    "fetch-pdfium": "node scripts/fetch-pdfium.mjs",
     "compile": "tsc -p ./",
     "watch": "tsc -watch -p ./",
     "fetch-uv": "node scripts/fetch-uv.mjs",
@@ -383,7 +388,6 @@
     "@types/node": "^20.11.0",
     "@types/vscode": "^1.85.0",
     "@vscode/vsce": "^4.1.1",
-    "pdfjs-dist": "6.4.299",
     "typescript": "^5.4.0"
   }
 }

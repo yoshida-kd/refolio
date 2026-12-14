@@ -1,6 +1,6 @@
 # Refolio
 
-**Turn scans of bound books into clean, searchable PDFs — without changing a glyph.**
+**Turn scans of bound books into clean, searchable PDFs — without changing a glyph. And a fast PDF viewer.**
 
 [日本語](README.ja.md) · Guide: [yoshida-kd.github.io/refolio](https://yoshida-kd.github.io/refolio/)
 
@@ -23,9 +23,12 @@ want, an invisible text layer for search and copy. It runs on your machine; noth
 - **Super-resolution.** Grey pages scanned below 300 dpi are enlarged on your GPU (Real-ESRGAN), and a page is
   used only if every glyph keeps its shape (the *glyph guard*).
 - **Colour and 1-bit pages** stay colour and 1-bit.
-- **A PDF viewer**, used for every PDF (it replaces VS Code's own): fast on long scans, page labels, bookmarks, Go to
-  page (Ctrl+G), JPEG 2000 and JBIG2 images. Octavo shows its PDFs in it when both are installed. To use another
-  viewer for a PDF: Reopen Editor With.
+- **A fast PDF viewer**, used for every PDF (it replaces VS Code's own) and usable on its own, without the Python
+  part. PDFium (as WebAssembly) draws the pages. A big PDF on the machine VS Code works on — the remote one over
+  Remote-SSH — is not sent whole: only the parts read cross the connection, so an 838 MB scan shows its first page
+  in under a second. Text to select, copy and find (Ctrl+F), links, bookmarks, page labels, Go to page (Ctrl+G),
+  password-protected PDFs, Japanese text whose font the PDF does not embed. Octavo shows its PDFs in it when both
+  are installed. To use another viewer for a PDF: Reopen Editor With.
 
 ## How Refolio treats your scans
 

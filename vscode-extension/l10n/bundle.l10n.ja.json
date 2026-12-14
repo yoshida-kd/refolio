@@ -107,5 +107,6 @@
   "Refolio PDF zoom": "Refolio PDF の倍率",
   "Automatic": "自動",
   "Speed first": "速さ優先",
-  "The GPU part could not be installed: Refolio will run on the CPU.": "GPU の部分は入れられませんでした。Refolio は CPU で動きます。"
+  "The GPU part could not be installed: Refolio will run on the CPU.": "GPU の部分は入れられませんでした。Refolio は CPU で動きます。",
+  "{0} was not opened: no password was given.": "{0} は開きませんでした（パスワードが入力されませんでした）。"
 }

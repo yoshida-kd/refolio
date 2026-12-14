@@ -1,31 +1,23 @@
-// Octavo のプレビューの中身。pdf.js でページを canvas に描き、その上に
-// 文字の層（選択・コピーできる。pdf.js の text layer）とリンクの層（目次・相互参照・
-// URL）を重ねる。しおり（PDF のアウトライン）は ☰ から開く。
+// Octavo と Refolio のプレビューの中身。PDFium（WebAssembly、engine.js）でページを canvas に描き、その上に
+// 文字の層（選択・コピー・検索できる）とリンクの層（目次・相互参照・URL）を重ねる。しおり（PDF のアウトライン）は
+// ☰ から開く。
 //
 // 組み直すたびに PDF まるごとが送られてくるので、**スクロール位置を割合で
 // 覚えておいて描き直したあとに戻す**。これをしないと1文字打って保存する
 // たびに先頭へ跳ね、プレビューとして使いものにならない。
-import * as pdfjs from './pdfjs/pdf.min.js';
+import { createEngine } from './engine.js';
 
-// ワーカーは blob から起こす。webview の生成元（vscode-webview:）と、
-// ファイルを配る生成元（…vscode-resource…）は別なので、後者の URL をそのまま
-// `new Worker()` に渡すと生成元違いで作れない。取ってきて blob にすれば
-// 同一生成元になる。pdf.worker.min.js は他を import しない1枚もの。
-const workerUrl = new URL('./pdfjs/pdf.worker.min.js', import.meta.url).href;
-const assets = new URL('./pdfjs/', import.meta.url).href;
-try {
-  const src = await (await fetch(workerUrl)).text();
-  pdfjs.GlobalWorkerOptions.workerSrc =
-    URL.createObjectURL(new Blob([src], { type: 'text/javascript' }));
-} catch (e) {
-  // 作れなくても pdf.js は本体スレッドで動く（遅いだけ）
-  pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
-}
-
-// ワーカーは最初の PDF を待たずに起こしておく（1MB のスクリプトを読む分、最初のページが早く出る）。
-// 読み直しのたびにも同じワーカーを使う
-let worker = null;
-try { worker = new pdfjs.PDFWorker(); } catch (e) { worker = null; }
+// PDFium (WebAssembly) in a worker draws the pages (engine.js). Started before the first PDF comes (the wasm is
+// 5 MB). A big PDF comes as its size only ('pdfFile'): the worker asks for the byte ranges it reads ('read' to the
+// host, 'bytes' back), so the first page shows without the whole file crossing a remote connection.
+let askPassword = null;
+const engine = createEngine({
+  onRead: (gen, ranges) => vscode.postMessage({ type: 'read', gen, ranges }),
+  onPassword: (incorrect) => new Promise((resolve) => {
+    askPassword = resolve;
+    vscode.postMessage({ type: 'password', incorrect });
+  }),
+});
 
 const vscode = acquireVsCodeApi();
 const view = document.getElementById('view');
@@ -45,7 +37,6 @@ staleClose.onclick = () => vscode.postMessage({ type: 'dismissStale' });
 
 let scale = -2;           // -2 = 自動、0 = 幅に合わせる、-1 = ページ全体を入れる、正の数 = その倍率
 let doc = null;
-let loading = null;       // doc の読み込みの仕事（捨てるときはこちらを destroy する。pdf.js 6 では doc に destroy がない）
 let rendering = false;
 let pending = null;       // 描いている最中に次の PDF が来たとき
 let pendingLayout = false; // 描いている最中に倍率が変わったとき
@@ -75,32 +66,20 @@ function restore(r) {
 }
 
 let pageBoxes = [];        // 描いたページの div（リンク先へ飛ぶときに使う）
-let viewports = [];
 
-// ページ内の点（PDF の座標）を、プレビューの縦位置にする
-function scrollToPoint(index, x, y) {
+// ページ内の縦位置（ページの高さに対する割合）を、プレビューの縦位置にする
+function scrollToPoint(index, y) {
   const box = pageBoxes[index];
   if (!box) return;
   let top = view.scrollTop + box.getBoundingClientRect().top - view.getBoundingClientRect().top - 8;
-  if (typeof y === 'number' && viewports[index]) {
-    top += viewports[index].convertToViewportPoint(x || 0, y)[1];
-  }
+  if (typeof y === 'number') top += y * box.getBoundingClientRect().height;
   view.scrollTop = Math.max(0, top);
 }
 
-// PDF の行き先（名前か配列）へ飛ぶ
-async function goTo(dest) {
-  if (!doc || !dest) return;
-  try {
-    const explicit = typeof dest === 'string' ? await doc.getDestination(dest) : dest;
-    if (!Array.isArray(explicit)) return;
-    const ref = explicit[0];
-    const index = typeof ref === 'number' ? ref : await doc.getPageIndex(ref);
-    // [ref, {name: 'XYZ'}, left, top, zoom] のときだけ位置まで合わせる
-    const kind = explicit[1] && explicit[1].name;
-    if (kind === 'XYZ') scrollToPoint(index, explicit[2], explicit[3]);
-    else scrollToPoint(index);
-  } catch (e) { /* 行き先が読めなければ何もしない */ }
+// PDF の行き先 { page, y }（y はページの上からの割合か null）へ飛ぶ
+function goTo(dest) {
+  if (!doc || !dest || typeof dest.page !== 'number') return;
+  scrollToPoint(dest.page, dest.y);
 }
 
 // リンクの層: 注釈のうちリンクだけを、透明な <a> にして重ねる。位置はページに対する割合（%）なので、
@@ -109,17 +88,14 @@ async function linkLayer(page) {
   const layer = document.createElement('div');
   layer.className = 'linkLayer';
   let annots = [];
-  try { annots = await page.getAnnotations({ intent: 'display' }); } catch (e) { return layer; }
-  const vp = page.getViewport({ scale: 1 });
-  const pc = (v, of) => (v / of * 100) + '%';
+  try { annots = await page.links(); } catch (e) { return layer; }
+  const pc = (v) => (v * 100) + '%';
   for (const a of annots) {
-    if (a.subtype !== 'Link') continue;
-    const [x1, y1, x2, y2] = vp.convertToViewportRectangle(a.rect);
     const el = document.createElement('a');
-    el.style.left = pc(Math.min(x1, x2), vp.width);
-    el.style.top = pc(Math.min(y1, y2), vp.height);
-    el.style.width = pc(Math.abs(x2 - x1), vp.width);
-    el.style.height = pc(Math.abs(y2 - y1), vp.height);
+    el.style.left = pc(a.x);
+    el.style.top = pc(a.y);
+    el.style.width = pc(a.w);
+    el.style.height = pc(a.h);
     if (a.url) {
       el.href = a.url;
       el.title = a.url;
@@ -135,26 +111,47 @@ async function linkLayer(page) {
   return layer;
 }
 
-// 文字の層: pdf.js が文字の位置に透明な span を並べる（選択・コピー用）。倍率を変えたときは
-// 作り直さず update する（textScale が今の倍率と違う層を、手が空いたときに直す）
+// 文字の層: 文字の並び（行かその一部）ごとに透明な span を置く（選択・コピー・VS Code の検索 Ctrl+F 用）。
+// 層は倍率 1（1 pt = 1 CSS px）の大きさで作り、倍率は層ごとの transform で合わせる（拡大しても作り直さない）。
+// span は字の高さを font-size にし、幅は測った幅との比で横に伸ばす（縦書きは高さを縦に伸ばす）
 function setTextScale(div, s) {
-  div.style.setProperty('--scale-factor', s);
-  div.style.setProperty('--total-scale-factor', s);
-  div.style.transform = '';
+  div.style.transform = `scale(${s})`;
 }
+const measure = document.createElement('canvas').getContext('2d');
 async function textLayer(page, vp, div) {
   div.className = 'textLayer';
+  div.style.width = page.width + 'px';
+  div.style.height = page.height + 'px';
   setTextScale(div, vp.scale);
   try {
-    // ストリームではなく、まとめて取る形（ワーカーなしで動くときもこれなら止まらない）
-    const content = await page.getTextContent({ includeMarkedContent: true });
-    const tl = new pdfjs.TextLayer({ textContentSource: content, container: div, viewport: vp });
-    await tl.render();
+    const runs = await page.text();
+    const frag = document.createDocumentFragment();
+    for (const r of runs) {
+      const w = r.w * page.width, h = r.h * page.height;
+      if (w <= 0 || h <= 0) continue;
+      const span = document.createElement('span');
+      span.textContent = r.s;
+      const size = r.v ? w : h;
+      span.style.left = (r.x * page.width) + 'px';
+      span.style.top = (r.y * page.height) + 'px';
+      span.style.fontSize = size + 'px';
+      measure.font = `${size}px sans-serif`;
+      const natural = measure.measureText(r.s).width;
+      if (r.v) {
+        span.className = 'v';
+        if (natural > 0) span.style.transform = `scaleY(${h / natural})`;
+      } else if (natural > 0) {
+        span.style.transform = `scaleX(${w / natural})`;
+      }
+      frag.appendChild(span);
+      frag.appendChild(document.createElement('br'));          // コピーしたときの改行
+    }
+    div.appendChild(frag);
     // 選択の終わり: 行の外へ引っぱっても選択が飛ばないように（pdf.js の TextLayerBuilder と同じ仕掛け）
     const end = document.createElement('div');
     end.className = 'endOfContent';
     div.appendChild(end);
-    return tl;
+    return { runs };
   } catch (e) { return null; }    // 文字の層が作れなくても絵は出す
 }
 document.addEventListener('pointerdown', (ev) => {
@@ -168,7 +165,18 @@ document.addEventListener('pointerup', () => {
 // 文字とリンクの層は、見えているページを描き終えて**手が空いてから**、いまのページに近い順に全ページぶん足す。
 // 層づくりで何か詰まっても、PDF そのものは必ず出る。層は絵と違って捨てない: VS Code の
 // 検索（Ctrl+F）は DOM の文字を探すので、全ページに層があれば PDF 全体を探せる
-async function addLayers(gen0) {
+// 部分ずつ読む大きな PDF（partial）では、いまのページの前後 NEAR ページだけ（全ページだと PDF をまるごと読むことになる。
+// 字を取り出すだけでも PDFium は頁の画像まで読む）。スクロールしたら report が続きを頼む
+const NEAR = 20;
+let layering = false, layerAgain = false;
+async function addLayers() {
+  if (layering) { layerAgain = true; return; }          // 走っている回が終わってから、いまの世代でもう一度
+  layering = true;
+  try {
+    do { layerAgain = false; await addLayersNow(gen); } while (layerAgain);
+  } finally { layering = false; }
+}
+async function addLayersNow(gen0) {
   for (;;) {
     await whenIdle();
     await new Promise((r) => setTimeout(r));  // スクロールを止めない
@@ -176,11 +184,12 @@ async function addLayers(gen0) {
     const at = current;
     let slot = null, best = Infinity;
     slots.forEach((s, i) => {
+      if (doc && doc.partial && Math.abs(i - at) > NEAR) return;
       const need = !s.layers || (s.text && s.textScale !== s.vp.scale);
       if (need && Math.abs(i - at) < best) { best = Math.abs(i - at); slot = s; }
     });
     if (!slot) return;
-    if (slot.layers) {                        // 倍率が変わった: CSS の倍率を合わせるだけ（細かい合わせは draw で）
+    if (slot.layers) {                        // 倍率が変わった: 層の transform を合わせるだけ
       setTextScale(slot.text.div, slot.vp.scale);
       slot.textScale = slot.vp.scale;
       continue;
@@ -190,7 +199,7 @@ async function addLayers(gen0) {
     slot.box.appendChild(div);
     const tl = await textLayer(slot.page, slot.vp, div);
     if (gen !== gen0) { div.remove(); return; }   // 途中で並べ直した: 作りかけは捨てる（次の世代が作り直す）
-    if (tl) { slot.text = { div, tl, exact: slot.vp.scale }; slot.textScale = slot.vp.scale; }
+    if (tl) { slot.text = { div }; slot.textScale = slot.vp.scale; }
     try {
       const l = await linkLayer(slot.page);
       if (gen !== gen0) { slot.layers = false; if (slot.text) slot.text = null; div.remove(); return; }
@@ -257,8 +266,7 @@ async function draw(slot) {
   canvas.height = Math.floor(vp.height * dpr);
   canvas.style.width = Math.floor(vp.width) + 'px';
   canvas.style.height = Math.floor(vp.height) + 'px';
-  const task = slot.page.render({ canvas, viewport: vp,
-                                  transform: dpr !== 1 ? [dpr, 0, 0, dpr, 0, 0] : undefined });
+  const task = slot.page.render(canvas, canvas.width, canvas.height);
   slot.task = task;
   try {
     await task.promise;
@@ -271,11 +279,9 @@ async function draw(slot) {
   if (slot.task !== task) { release(canvas); return; }  // 描いている間に捨てられた
   slot.task = null;
   slot.canvas = canvas;
-  // 文字の層の細かい合わせ（字の幅の測り直し）は、描くページでだけ行う。CSS の倍率だけでも数 % 以内で合う
-  if (slot.text && slot.text.exact !== vp.scale) {
+  if (slot.text && slot.textScale !== vp.scale) {
     setTextScale(slot.text.div, vp.scale);
     slot.textScale = vp.scale;
-    try { slot.text.tl.update({ viewport: vp }); slot.text.exact = vp.scale; } catch (e) { /* CSS の倍率のまま */ }
   }
   release(slot.stand);
   slot.stand = null;
@@ -409,7 +415,8 @@ async function layout(pages, keep, shown, stretch = false) {
   const reuse = stretch && pages.length === slots.length;
   const later = [];
   const next = pages.map((page, i) => {
-    const vp = page.getViewport({ scale: scaleFor(page.getViewport({ scale: 1 })) });
+    const s = scaleFor(page);
+    const vp = { width: page.width * s, height: page.height * s, scale: s };
     const old = reuse ? slots[i] : null;
     const box = old ? old.box : document.createElement('div');
     box.className = 'page';
@@ -435,9 +442,8 @@ async function layout(pages, keep, shown, stretch = false) {
         n.text = old.text;
         n.textScale = old.textScale;
       }
-      // 文字の層は、まず層ごと CSS の transform で伸ばすだけにする（字の大きさを変えると文字の組み直しが
-      // 走って拡大の応答が数十 ms 遅れる）。正しい字の大きさには addLayers が手の空いたときに直す
-      if (n.text) n.text.div.style.transform = `scale(${vp.scale / n.textScale})`;
+      // 文字の層は transform で今の倍率に合わせるだけ（作り直さない）
+      if (n.text) { setTextScale(n.text.div, vp.scale); n.textScale = vp.scale; }
       old.box = null;                                    // 古い slot からは手を離す（free が箱を触らないように）
     }
     return n;
@@ -454,7 +460,6 @@ async function layout(pages, keep, shown, stretch = false) {
   slots = next;
   if (!reuse) host.replaceChildren(...next.map((s) => s.box));
   pageBoxes = next.map((s) => s.box);
-  viewports = next.map((s) => s.vp);
   if (typeof keep === 'number') restore(keep); else if (keep) toAnchor(keep);
   report();
   const byBox = new Map(next.map((s) => [s.box, s]));
@@ -482,7 +487,7 @@ async function layout(pages, keep, shown, stretch = false) {
 
 function finish() {
   rendering = false;
-  if (pending) { const b = pending; pending = null; render(b.data, b.timing); }
+  if (pending) { const b = pending; pending = null; render(b.src, b.timing); }
   else if (pendingLayout) { pendingLayout = false; relayout(); }
   else if (pendingSync) { const m = pendingSync; pendingSync = null; applySync(m); }
 }
@@ -493,7 +498,14 @@ async function relayout() {
   if (rendering) { pendingLayout = true; return; }
   rendering = true;
   try {
-    await layout(slots.map((s) => s.page), anchor(), onScreen(), true);
+    const a = anchor();
+    await layout(slots.map((s) => s.page), a, onScreen(), true);
+    // ページ全体: 真ん中にあったページの頭を上の隙間（10 px）に合わせて、そのページがちょうど収まるようにする。
+    // ほかの倍率では見ていたところを保つ（anchor）
+    if (scale === -1 && a && pageBoxes[a.i]) {
+      view.scrollTop += pageBoxes[a.i].getBoundingClientRect().top - view.getBoundingClientRect().top - 10;
+      report();
+    }
   } catch (e) {
     show_error(String(e && e.message ? e.message : e));
   } finally {
@@ -507,16 +519,19 @@ document.getElementById('toc').onclick = () => outlineBox.classList.toggle('on')
 async function buildOutline() {
   const d0 = doc;
   let items = null;
-  try { items = await d0.getOutline(); } catch (e) { items = null; }
+  try { items = await d0.outline(); } catch (e) { items = null; }
   if (doc !== d0) return;                     // 待っている間に次の PDF が来た
   outlineBox.replaceChildren();
   document.getElementById('toc').style.display = items && items.length ? '' : 'none';
+  const follow = (it) => {
+    if (it.url) vscode.postMessage({ type: 'open', url: it.url }); else goTo(it.dest);
+  };
   const add = (list, depth) => {
     for (const it of list || []) {
       const b = document.createElement('button');
       b.textContent = it.title;
       b.style.paddingLeft = (8 + depth * 14) + 'px';
-      b.onclick = () => { outlineBox.classList.remove('on'); goTo(it.dest); };
+      b.onclick = () => { outlineBox.classList.remove('on'); follow(it); };
       outlineBox.appendChild(b);
       add(it.items, depth + 1);
     }
@@ -533,67 +548,37 @@ async function buildOutline() {
   };
   walk(items, 0);
   outlineDests = flat.map((f) => f.dest);
-  const pagesOf = await Promise.all(flat.map(async (f) => {
-    try {
-      const explicit = typeof f.dest === 'string' ? await d0.getDestination(f.dest) : f.dest;
-      const ref = Array.isArray(explicit) ? explicit[0] : null;
-      const index = typeof ref === 'number' ? ref : ref ? await d0.getPageIndex(ref) : null;
-      return index === null ? null : index + 1;
-    } catch (e) { return null; }
-  }));
-  if (doc !== d0) return;
-  vscode.postMessage({ type: 'outline', items: flat.map((f, i) => ({ title: f.title, level: f.level, page: pagesOf[i] })) });
+  vscode.postMessage({ type: 'outline', items: flat.map((f) => ({ title: f.title, level: f.level, page: f.dest ? f.dest.page + 1 : null })) });
 }
 let outlineDests = [];
 
 // timing: Octavo's preview (Refolio's viewer API) sends how long the build took; the time to show the first page is
 // added and sent back
-async function render(data, timing) {
-  if (rendering) { pending = { data, timing }; return; }
+// src: { data } (the PDF's bytes) or { size, gen } (read in parts through the host)
+async function render(src, timing) {
+  if (rendering) { pending = { src, timing }; return; }
   rendering = true;
   const t0 = performance.now();
   pendingLayout = false;                      // 新しい PDF はいまの倍率で並べるので、並べ直しは要らない
   const keep = ratio();
   try {
-    // getDocument は渡した配列を持っていく（倍率を変えても読み直さないので、複製は要らない）
-    const task = pdfjs.getDocument({
-      data, isEvalSupported: false, enableXfa: false, ...(worker ? { worker } : {}),
-      // 埋め込まれていない日本語のフォントの CMap、基本の14書体、JPEG 2000・JBIG2 の復号器は、要るときだけ取りに行く
-      // （ワーカーは blob: で動くので、取りに行くのは本体の側: useWorkerFetch: false）
-      cMapUrl: assets + 'cmaps/', standardFontDataUrl: assets + 'standard_fonts/',
-      wasmUrl: assets + 'wasm/', iccUrl: assets + 'iccs/', useWorkerFetch: false,
-    });
-    // パスワードのある PDF: 拡張機能に入力欄を出してもらう（webview の中に入力欄は置かない）
-    task.onPassword = (answer, reason) => {
-      passwordAnswer = { answer, task };
-      vscode.postMessage({ type: 'password', incorrect: reason === pdfjs.PasswordResponses.INCORRECT_PASSWORD });
-    };
-    let next;
-    try { next = await task.promise; } catch (e) { task.destroy(); throw e; } finally { passwordAnswer = null; }
-    const pages = await Promise.all(
-      Array.from({ length: next.numPages }, (_, i) => next.getPage(i + 1)));
-    const old = loading;
+    const next = await engine.open(src);
     doc = next;
-    loading = task;
     textIndex = null;
-    try { pageLabels = await next.getPageLabels(); } catch (e) { pageLabels = null; }
+    try { pageLabels = await next.labels(); } catch (e) { pageLabels = null; }
     // 初めて開くときは前に見ていたところ（webview の状態）か1ページ目を、組み直しのときはいま見えているページを、
     // 見せる前に描く
     const saved = !slots.length && vscode.getState();
     if (saved && typeof saved.scale === 'number') scale = saved.scale;
     const start = saved && saved.page < next.numPages ? { i: saved.page, frac: saved.frac || 0 } : null;
     const shown = slots.length ? onScreen() : [start ? start.i : 0];
-    try {
-      await layout(pages, start || keep, shown);
-    } finally {
-      if (old) { try { await old.destroy(); } catch (e) { /* 前のを捨てるだけ */ } }
-    }
+    await layout(next.pages, start || keep, shown);
     message.classList.remove('on');
     report(true);
     buildOutline();
     if (timing) vscode.postMessage({ type: 'timing', text: `${timing}; shown in ${Math.round(performance.now() - t0)} ms` });
   } catch (e) {
-    show_error(String(e && e.message ? e.message : e));
+    if (!(e && e.quiet)) show_error(String(e && e.message ? e.message : e));
   } finally {
     finish();
   }
@@ -618,20 +603,18 @@ function indexText(d) {
 }
 async function buildIndex(d) {
   const pages = [];
-  for (let n = 1; n <= d.numPages; n++) {
-    const page = await d.getPage(n);
-    const h = page.getViewport({ scale: 1 }).height;
-    let content;
-    try { content = await page.getTextContent(); } catch (e) { content = { items: [] }; }
+  for (const page of d.pages) {
+    let runs;
+    try { runs = await page.text(); } catch (e) { runs = []; }
     let text = '';
     const spans = [];
-    for (const it of content.items) {
-      const t = normalize(it.str || '');
+    for (const it of runs) {
+      const t = normalize(it.s || '');
       if (!t) continue;
-      spans.push({ start: text.length, y: it.transform[5] });
+      spans.push({ start: text.length, y: it.y });           // y: ページの上からの割合
       text += t;
     }
-    pages.push({ text, spans, h });
+    pages.push({ text, spans });
   }
   return { doc: d, pages };
 }
@@ -651,7 +634,7 @@ function findText(idx, needle, ratio) {
     let at = -1;
     while ((at = p.text.indexOf(needle, at + 1)) >= 0 && p.spans.length) {
       const span = spanAt(p.spans, at);
-      const frac = (pi + (1 - span.y / p.h)) / idx.pages.length;
+      const frac = (pi + span.y) / idx.pages.length;
       const d = Math.abs(frac - ratio);
       if (!best || d < best.d) best = { page: pi, y: span.y, d };
     }
@@ -675,9 +658,9 @@ async function applySync(m) {
     if (hit) break;
   }
   let top;
-  if (hit && viewports[hit.page] && pageBoxes[hit.page]) {
-    top = view.scrollTop + pageBoxes[hit.page].getBoundingClientRect().top - view.getBoundingClientRect().top
-      + viewports[hit.page].convertToViewportPoint(0, hit.y)[1];
+  if (hit && pageBoxes[hit.page]) {
+    const r = pageBoxes[hit.page].getBoundingClientRect();
+    top = view.scrollTop + r.top - view.getBoundingClientRect().top + hit.y * r.height;
   } else {
     // 割合だけで合わせる
     top = ratio * (view.scrollHeight - view.clientHeight) + view.clientHeight * 0.3;
@@ -736,12 +719,12 @@ window.addEventListener('resize', () => {
 
 // ---- いまのページと倍率を、ツールバーと拡張機能（状態バー）に知らせ、webview の状態に残す
 let pageLabels = null;
-let passwordAnswer = null;
 let reported = '';
 function report(force) {
   if (!doc || !slots.length) return;
   const a = anchor();
   const i = a ? a.i : 0;
+  if (i !== current && doc.partial) setTimeout(() => addLayers(gen));
   current = i;
   const zoom = Math.round((slots[i] ? slots[i].vp.scale : 1) * 100);
   const label = pageLabels && pageLabels[i] && pageLabels[i] !== String(i + 1) ? pageLabels[i] : null;
@@ -779,7 +762,14 @@ window.addEventListener('message', (ev) => {
     // a Node Buffer posted as is arrives as JSON, {type: 'Buffer', data: [...]} (VS Code over Remote-SSH: Octavo's
     // first try showed an empty PDF); the host should send a plain Uint8Array, but that form is read too
     const d = m.data && m.data.type === 'Buffer' && Array.isArray(m.data.data) ? m.data.data : m.data;
-    render(typeof d === 'string' ? b64(d) : d instanceof Uint8Array ? d : new Uint8Array(d), m.timing);
+    render({ data: typeof d === 'string' ? b64(d) : d instanceof Uint8Array ? d : new Uint8Array(d) }, m.timing);
+  } else if (m.type === 'pdfFile') {
+    // a big PDF: its size and a mark of its version (gen); the bytes come as 'bytes' when the engine asks ('read')
+    label.textContent = m.label || '';
+    render({ size: m.size, gen: String(m.gen) }, m.timing);
+  } else if (m.type === 'bytes') {
+    if (m.error) engine.abort(String(m.gen), m.error);
+    else engine.bytes({ gen: String(m.gen), offset: m.offset, data: m.data instanceof Uint8Array ? m.data : new Uint8Array(m.data) });
   } else if (m.type === 'state') {
     src = m.src;
     vscode.setState({ ...(vscode.getState() || {}), src });
@@ -804,10 +794,9 @@ window.addEventListener('message', (ev) => {
     else if (m.value === 'page') rescale(-1);
     else if (Number(m.value) > 0) rescale(Number(m.value));
   } else if (m.type === 'password') {
-    const asked = passwordAnswer;
-    passwordAnswer = null;
-    if (asked && typeof m.password === 'string') asked.answer(m.password);
-    else if (asked) asked.task.destroy();          // やめた: 読み込みを止める（render がエラーとして出す）
+    const asked = askPassword;
+    askPassword = null;
+    if (asked) asked(typeof m.password === 'string' ? m.password : null);   // null: やめた（render がエラーとして出す）
   } else if (m.type === 'stale') {
     staleText.textContent = m.text || '';
     staleRun.textContent = m.button || '';

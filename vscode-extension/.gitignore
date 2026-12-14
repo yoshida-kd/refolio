@@ -4,3 +4,4 @@ bin/
 *.vsix
 media/pdfjs/
 THIRD_PARTY_NOTICES.md
+media/pdfium/

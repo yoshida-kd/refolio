@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.2.3 — refolio 0.2.3
+
+- PDF viewer: PDFium (as WebAssembly) draws the pages instead of pdf.js: two to three times faster on scans.
+  A PDF over 8 MB on the machine VS Code works on (the remote one over Remote-SSH) is no longer sent whole: the
+  viewer asks for the parts it reads, so an 838 MB scan shows its first page in under a second. Text to select and
+  find comes from PDFium's character positions (vertical lines too). Japanese text whose font the PDF does not embed
+  is drawn with a bundled Noto Sans CJK JP (OFL). On PDFs over 100 MB read in parts, text to find is made for the 20
+  pages before and after the one shown.
+- Fit page puts the page in the middle of the view exactly in it.
+- The name in the Marketplace says what it also is: "Refolio: Scan Cleanup and a Fast PDF Viewer".
+- The CLI is unchanged (the version follows the extension's).
+
 ## 0.2.2 — refolio 0.2.2
 
 - `refolio layout`: the side line of a printed frame in the outer margin (an advert's box) is kept again; 0.2.1 wiped
