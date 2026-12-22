@@ -27,8 +27,8 @@ want, an invisible text layer for search and copy. It runs on your machine; noth
   part. PDFium (as WebAssembly) draws the pages. A big PDF on the machine VS Code works on — the remote one over
   Remote-SSH — is not sent whole: only the parts read cross the connection, so an 838 MB scan shows its first page
   in under a second. Text to select, copy and find (Ctrl+F), links, bookmarks, page labels, Go to page (Ctrl+G),
-  password-protected PDFs, Japanese text whose font the PDF does not embed. Octavo shows its PDFs in it when both
-  are installed. To use another viewer for a PDF: Reopen Editor With.
+  page thumbnails, back and forward (Alt+Left / Alt+Right), password-protected PDFs, Japanese text whose font the PDF
+  does not embed. To use another viewer for a PDF: Reopen Editor With.
 
 ## How Refolio treats your scans
 
@@ -90,6 +90,6 @@ refolio make book.pdf out.pdf --size b5 --ocr off
 
 ## Licenses
 
-Refolio is under the MIT License. uv (MIT or Apache-2.0) and PDF.js (Apache-2.0) are shipped with it; NDLOCR-Lite
+Refolio is under the MIT License. uv (MIT or Apache-2.0), PDFium (BSD-3-Clause and others) and Noto Sans CJK JP (OFL) are shipped with it; NDLOCR-Lite
 (CC BY 4.0), Real-ESRGAN (BSD-3-Clause) and the Python packages are downloaded when you set it up. See
 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

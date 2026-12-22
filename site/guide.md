@@ -74,6 +74,6 @@ You can ask an AI assistant such as Claude Code to “make this PDF readable wit
 
 ## License
 
-Refolio is MIT-licensed. The extension bundles uv (MIT or Apache-2.0) and PDF.js (Apache-2.0); Real-ESRGAN
+Refolio is MIT-licensed. The extension bundles uv (MIT or Apache-2.0), PDFium (BSD-3-Clause and others) and Noto Sans CJK JP (OFL); Real-ESRGAN
 (BSD-3-Clause) and the Python packages are downloaded during setup. See
 [THIRD_PARTY_NOTICES.md](https://github.com/yoshida-kd/refolio/blob/main/THIRD_PARTY_NOTICES.md).

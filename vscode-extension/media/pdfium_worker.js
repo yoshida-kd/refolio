@@ -283,24 +283,32 @@ function text(d, index) {
       const [bx, by] = toFrac(page, 0, 0, f32(r + 8), f32(r + 12));
       const c = { x0: Math.min(ax, bx), y0: Math.min(ay, by), x1: Math.max(ax, bx), y1: Math.max(ay, by) };
       const ch = String.fromCodePoint(u);
-      if (u === 32 && run) { run.s += ' '; continue; }
+      if (u === 32 && run) { run.s += ' '; run.at.push(null); continue; }
       if (u === 32) continue;
       if (run && joins(run, c)) {
         run.s += ch;
+        run.at.push(c);
+        for (let k = 1; k < ch.length; k++) run.at.push(null);   // a surrogate pair: one place for both halves
         run.x0 = Math.min(run.x0, c.x0); run.y0 = Math.min(run.y0, c.y0);
         run.x1 = Math.max(run.x1, c.x1); run.y1 = Math.max(run.y1, c.y1);
         run.last = c;
         continue;
       }
       end();
-      run = { s: ch, ...c, last: c, v: null };
+      run = { s: ch, ...c, last: c, v: null, at: [c] };
+      for (let k = 1; k < ch.length; k++) run.at.push(null);
     }
     end();
     M._free(r);
     M._FPDFText_ClosePage(tp);
   }
   M._FPDF_ClosePage(page);
-  return runs.map((q) => ({ s: q.s.replace(/ +$/, ''), x: q.x0, y: q.y0, w: q.x1 - q.x0, h: q.y1 - q.y0, v: !!q.v }));
+  // p: where each UTF-16 unit's glyph starts along the line (x, or y when vertical; null for a space or a pair's 2nd half)
+  return runs.map((q) => {
+    const s = q.s.replace(/ +$/, '');
+    return { s, x: q.x0, y: q.y0, w: q.x1 - q.x0, h: q.y1 - q.y0, v: !!q.v,
+             p: q.at.slice(0, s.length).map((c) => (c ? (q.v ? c.y0 : c.x0) : null)) };
+  });
 }
 
 // does character c continue the run (the next glyph on the same line, across or down)?

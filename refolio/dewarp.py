@@ -100,7 +100,11 @@ def _vertical_field(lines, ch, w, spine, gw, gh, sc):
         src = samples[gx] if len(samples[gx]) >= 2 else samples[min(have, key=lambda i: abs(i - gx))]
         src = sorted(src)
         dy[:, gx] = np.interp(ys, [s[0] for s in src], [s[1] for s in src])
-    return cv2.GaussianBlur(dy, (0, 0), 3), len(have)
+    # smoothed down the columns (3 cells), hardly across (1): the curl steepens over the last glyph or two at the
+    # spine, and smoothing across flattened that step, so the last glyphs stayed low or high. Lines off by more than
+    # .15 glyph at the spine end, METI 2009 / 2010 / 2019 / 2014 / 2015: 261 / 290 / 188 / 412 / 437 with 3 both
+    # ways -> 251 / 275 / 166 / 388 / 424 (work/droop/droop.py, 2026-12-18)
+    return cv2.GaussianBlur(dy, (0, 0), sigmaX=1, sigmaY=3), len(have)
 
 
 def _horizontal_scale(m, ch, w, spine, sc, reach=.25, max_s=1.6, cc=None):

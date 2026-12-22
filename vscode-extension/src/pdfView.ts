@@ -4,10 +4,9 @@
 // pdfjs-dist at the same version. Since 2026-12-08 preview.js draws pages lazily (only near the screen) and takes the
 // PDF as bytes (base64 still read); Octavo's copy has not followed.
 // Octavo's extra controls (follow the cursor, the stale-analysis band) exist in the page but stay hidden here.
-// Shared with Octavo (12-09): Octavo ships a pinned copy of media/preview.js and preview.css, unchanged, with its own
-// host html (the in-page bar shown) and its own messages (pdf with timing, state, sync, follow, busy, stale). So the two
-// files carry no Refolio-only assumption (what is hidden here is hidden by this html), the message protocol stays
-// backward compatible, and Octavo's session is told when they change, to copy them again.
+// Separate from Octavo's since 2026-12-22 (the user's decision): Octavo took the files of 5cd158d as its own code (from its
+// 0.8.6) and nothing is synchronised. The two tell each other only of a new PDFium or a vulnerability in it, fixes to
+// drawing / text layer / search / memory / range reads, and errors in the font or licence texts; each decides what to take.
 // Which of the two viewers opens a PDF is decided in viewer.ts (the same rule as in Octavo).
 import { promises as fsp } from 'fs';
 import * as path from 'path';
@@ -41,6 +40,8 @@ interface Shown {
     fit: string | null;
     outline: { title: string; level: number; page: number | null }[];
     name: string;
+    back?: boolean;
+    forward?: boolean;
 }
 
 export class PdfViewProvider implements vscode.CustomReadonlyEditorProvider {
@@ -58,6 +59,9 @@ export class PdfViewProvider implements vscode.CustomReadonlyEditorProvider {
             provider.pageItem, provider.zoomItem,
             vscode.commands.registerCommand('refolio.pdf.goToPage', on((v) => goToPage(v))),
             vscode.commands.registerCommand('refolio.pdf.goToSection', on((v) => goToSection(v))),
+            vscode.commands.registerCommand('refolio.pdf.thumbnails', on((v) => v.post({ type: 'thumbnails' }))),
+            vscode.commands.registerCommand('refolio.pdf.back', on((v) => v.post({ type: 'history', go: 'back' }))),
+            vscode.commands.registerCommand('refolio.pdf.forward', on((v) => v.post({ type: 'history', go: 'forward' }))),
             vscode.commands.registerCommand('refolio.pdf.zoomIn', on((v) => v.post({ type: 'zoom', value: 'in' }))),
             vscode.commands.registerCommand('refolio.pdf.zoomOut', on((v) => v.post({ type: 'zoom', value: 'out' }))),
             // one button that cycles: automatic -> fit width -> whole page -> automatic (a set zoom goes to automatic)
@@ -68,6 +72,7 @@ export class PdfViewProvider implements vscode.CustomReadonlyEditorProvider {
 
     private active: Shown | undefined;
     private hasOutline = false;
+    private history = '';
     private readonly pageItem = vscode.window.createStatusBarItem('refolio.pdf.page', vscode.StatusBarAlignment.Right, 102);
     private readonly zoomItem = vscode.window.createStatusBarItem('refolio.pdf.zoom', vscode.StatusBarAlignment.Right, 101);
 
@@ -86,6 +91,12 @@ export class PdfViewProvider implements vscode.CustomReadonlyEditorProvider {
         if (outline !== this.hasOutline) {
             this.hasOutline = outline;
             void vscode.commands.executeCommand('setContext', 'refolio.pdf.hasOutline', outline);   // the bookmarks button
+        }
+        const history = `${!!v?.back}/${!!v?.forward}`;
+        if (history !== this.history) {
+            this.history = history;
+            void vscode.commands.executeCommand('setContext', 'refolio.pdf.canGoBack', !!v?.back);       // back / forward
+            void vscode.commands.executeCommand('setContext', 'refolio.pdf.canGoForward', !!v?.forward);
         }
         if (!v || !v.pageCount) {
             this.pageItem.hide();
@@ -150,6 +161,10 @@ export class PdfViewProvider implements vscode.CustomReadonlyEditorProvider {
                 focus();
             } else if (m?.type === 'outline' && Array.isArray(m.items)) {
                 shown.outline = m.items;
+                focus();
+            } else if (m?.type === 'history') {
+                shown.back = !!m.back;
+                shown.forward = !!m.forward;
                 focus();
             } else if (m?.type === 'askPage') {
                 void goToPage(shown);
@@ -305,7 +320,10 @@ export class PdfViewProvider implements vscode.CustomReadonlyEditorProvider {
 <body>
 <div id="bar" style="display:none">
   <span id="label"></span>
+  <button id="thumbs" title="${vscode.l10n.t('Page thumbnails')}">▤</button>
   <span id="spacer"></span>
+  <button id="back" title="${vscode.l10n.t('Back (Alt+Left)')}" disabled>←</button>
+  <button id="forward" title="${vscode.l10n.t('Forward (Alt+Right)')}" disabled>→</button>
   <button id="follow" style="display:none">⇅</button>
   <button id="out" title="${vscode.l10n.t('Zoom out')}">−</button>
   <button id="fit" title="${vscode.l10n.t('Fit to width')}">⤢</button>

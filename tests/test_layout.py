@@ -419,11 +419,12 @@ def test_layout_images_dewarp_grid_sends_marks_to_the_output(tmp_path):
             p = np.array([at(X, x, y), at(Y, x, y)])
             dist = np.hypot(*(cen - p).T)
             assert dist.min() < 4, (d, x, y, dist.min())
-    # the edges follow the inside (no drift at x = 0; it was hundreds of pixels): within 8 px of the straight
-    # continuation, as the lines now bend most at the spine edge (5.5 px here)
+    # the edges follow the inside (no drift at x = 0; it was hundreds of pixels): within 10 px of the straight
+    # continuation, as the lines now bend most at the spine edge (5.5 px here; 8.7 px since the field is smoothed
+    # hardly across the columns, 2026-12-18, so that it keeps the curl's step over the last glyphs)
     for a in (X, Y):
-        assert np.abs(a[:, 0] - (2 * a[:, 1] - a[:, 2])).max() < 8 and np.abs(a[0] - (2 * a[1] - a[2])).max() < 8
-        assert np.abs(a[:, -1] - (2 * a[:, -2] - a[:, -3])).max() < 8 and np.abs(a[-1] - (2 * a[-2] - a[-3])).max() < 8
+        assert np.abs(a[:, 0] - (2 * a[:, 1] - a[:, 2])).max() < 10 and np.abs(a[0] - (2 * a[1] - a[2])).max() < 10
+        assert np.abs(a[:, -1] - (2 * a[:, -2] - a[:, -3])).max() < 10 and np.abs(a[-1] - (2 * a[-2] - a[-3])).max() < 10
 
 
 def test_layout_images_map_points_to_the_output(tmp_path):

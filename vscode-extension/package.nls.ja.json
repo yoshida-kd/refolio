@@ -34,5 +34,8 @@
   "command.pdfZoomOut.title": "縮小（PDF）",
   "command.pdfSelectZoom.title": "倍率を選ぶ（PDF）",
   "command.pdfSaveAs.title": "別名で保存（PDF）",
-  "command.pdfFitWidth.title": "合わせ方を切り替える: 自動・幅・ページ全体（PDF）"
+  "command.pdfFitWidth.title": "合わせ方を切り替える: 自動・幅・ページ全体（PDF）",
+  "command.pdfBack.title": "戻る (Alt+←)",
+  "command.pdfForward.title": "進む (Alt+→)",
+  "command.pdfThumbnails.title": "頁の縮小一覧 (PDF)"
 }

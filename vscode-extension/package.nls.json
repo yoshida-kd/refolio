@@ -34,5 +34,8 @@
   "command.pdfZoomOut.title": "Zoom out (PDF)",
   "command.pdfSelectZoom.title": "Select zoom (PDF)",
   "command.pdfSaveAs.title": "Save as (PDF)",
-  "command.pdfFitWidth.title": "Fit: automatic / width / whole page (PDF)"
+  "command.pdfFitWidth.title": "Fit: automatic / width / whole page (PDF)",
+  "command.pdfBack.title": "Back (Alt+Left)",
+  "command.pdfForward.title": "Forward (Alt+Right)",
+  "command.pdfThumbnails.title": "Page thumbnails (PDF)"
 }

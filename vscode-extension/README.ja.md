@@ -25,8 +25,8 @@
 - **速い PDF ビューア**付き。PDF はすべてこれで開きます（VS Code の標準のビューアの代わり）。Python の部分を
   入れなくても使えます。頁は PDFium（WebAssembly）が描きます。VS Code が作業している機械（Remote-SSH ならリモート）
   にある大きな PDF は、丸ごとは送らず、読む部分だけを回線に通すので、838 MB のスキャンでも最初の頁が1秒かからずに
-  出ます。文字の選択・コピー・検索（Ctrl+F）、リンク、しおり、ページの名前、ページへ移動（Ctrl+G）、パスワード付きの
-  PDF、フォントを埋め込んでいない日本語に対応します。Octavo の拡張と一緒に入れると、Octavo の PDF もこれで開きます。
+  出ます。文字の選択・コピー・検索（Ctrl+F）、リンク、しおり、ページの名前、ページへ移動（Ctrl+G）、頁の縮小一覧、
+  戻る・進む（Alt+← / Alt+→）、パスワード付きの PDF、フォントを埋め込んでいない日本語に対応します。
   ほかのビューアで開くには「エディターを開き直す」から選びます。
 
 ## スキャンの扱い方
@@ -87,6 +87,6 @@ refolio make book.pdf out.pdf --size b5 --ocr off
 
 ## ライセンス
 
-Refolio は MIT ライセンスです。uv（MIT または Apache-2.0）と PDF.js（Apache-2.0）を同梱しています。NDLOCR-Lite
+Refolio は MIT ライセンスです。uv（MIT または Apache-2.0）、PDFium（BSD-3-Clause ほか）、Noto Sans CJK JP（OFL）を同梱しています。NDLOCR-Lite
 （CC BY 4.0）、Real-ESRGAN（BSD-3-Clause）と Python のパッケージは、セットアップのときに取ってきます。詳しくは
 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) をご覧ください。

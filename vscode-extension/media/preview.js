@@ -76,11 +76,74 @@ function scrollToPoint(index, y) {
   view.scrollTop = Math.max(0, top);
 }
 
-// PDF の行き先 { page, y }（y はページの上からの割合か null）へ飛ぶ
+// PDF の行き先 { page, y }（y はページの上からの割合か null）へ飛ぶ。飛ぶ前の位置を「戻る」の履歴に積む
 function goTo(dest) {
   if (!doc || !dest || typeof dest.page !== 'number') return;
+  remember();
   scrollToPoint(dest.page, dest.y);
 }
+
+// ---- 戻る・進む（ブラウザと同じ動き）。リンク・しおり・節へ移動・ページへ移動で飛ぶ前の位置（anchor(): 画面の
+// 真ん中のページとその中の割合）を積む。戻ったあとに新しく飛んだら、進む側は捨てる。PDF を読み込み直しても
+// （Octavo は保存のたびに組み直す）履歴は残し、ページ数が減ったら最後のページに収める（toAnchor）。
+// ボタン #back / #forward はホストの HTML にあればそれを使い、なければここで足す（古い HTML の写しでも動くように）
+const HISTORY_MAX = 100;
+let backStack = [], forwardStack = [];
+function historyButton(id, text, title, before) {
+  let b = document.getElementById(id);
+  if (!b) {
+    b = document.createElement('button');
+    b.id = id;
+    b.textContent = text;
+    b.title = title;
+    bar.insertBefore(b, before);
+  }
+  return b;
+}
+const backBtn = historyButton('back', '←', 'Back (Alt+Left)', document.getElementById('follow') || document.getElementById('out'));
+const forwardBtn = historyButton('forward', '→', 'Forward (Alt+Right)', backBtn.nextSibling);
+let historyShown = '';
+function historyButtons() {
+  backBtn.disabled = !backStack.length;
+  forwardBtn.disabled = !forwardStack.length;
+  // the host may show its own buttons (Refolio: the editor's title bar); a host that does not know 'history' ignores it
+  const key = `${!!backStack.length}/${!!forwardStack.length}`;
+  if (key === historyShown) return;
+  historyShown = key;
+  vscode.postMessage({ type: 'history', back: !!backStack.length, forward: !!forwardStack.length });
+}
+function same(a, b) { return a && b && a.i === b.i && Math.abs(a.frac - b.frac) < 0.01; }
+function remember() {
+  const a = anchor();
+  if (!a) return;
+  if (!same(backStack[backStack.length - 1], a)) backStack.push(a);
+  if (backStack.length > HISTORY_MAX) backStack.shift();
+  forwardStack = [];
+  historyButtons();
+}
+function travel(from, to) {
+  if (!doc || !slots.length || !from.length) return;
+  const a = anchor();
+  if (a) { to.push(a); if (to.length > HISTORY_MAX) to.shift(); }
+  const t = from.pop();
+  toAnchor({ i: Math.min(t.i, slots.length - 1), frac: t.frac });
+  report();
+  historyButtons();
+}
+function goBack() { travel(backStack, forwardStack); }
+function goForward() { travel(forwardStack, backStack); }
+backBtn.onclick = goBack;
+forwardBtn.onclick = goForward;
+historyButtons();
+// in the capture phase, and stopped there: VS Code's own listener on the webview's window (bubbling) would pass the
+// key on to the workbench too (Alt+Left is "Go Back" between editors on Windows)
+window.addEventListener('keydown', (ev) => {
+  if (!ev.altKey || ev.ctrlKey || ev.metaKey || ev.shiftKey) return;
+  if (ev.key !== 'ArrowLeft' && ev.key !== 'ArrowRight') return;
+  ev.preventDefault();
+  ev.stopPropagation();
+  if (ev.key === 'ArrowLeft') goBack(); else goForward();
+}, true);
 
 // リンクの層: 注釈のうちリンクだけを、透明な <a> にして重ねる。位置はページに対する割合（%）なので、
 // 倍率を変えても作り直さずに使える
@@ -118,6 +181,52 @@ function setTextScale(div, s) {
   div.style.transform = `scale(${s})`;
 }
 const measure = document.createElement('canvas').getContext('2d');
+// 字の間隔が揃っていない並び（OCR の文字の層で、字の間が空いた「長　官」や均等割り）は、一つの倍率で伸ばすと字が
+// ずれる。字ごとの位置（worker の p）から、字の後ろの letter-spacing を決める（間隔の同じ字はひとまとめの span に）。
+// 揃っていれば false（呼び手が一つの倍率で伸ばす）。span は一つのままなので、選択・コピー・Ctrl+F は変わらない
+function spaceOut(span, r, size, scale) {
+  const p = r.p;
+  if (!p || p.length !== r.s.length) return false;
+  const units = r.s;
+  const adv = [];          // 字（UTF-16 の単位）ごとの自然な送り
+  for (let k = 0; k < units.length; k++) {
+    const cp = units.codePointAt(k);
+    const ch = String.fromCodePoint(cp);
+    adv.push(measure.measureText(ch).width);
+    if (ch.length === 2) { adv.push(0); k++; }
+  }
+  // 位置のある字から次の位置のある字までの、自然な送りとの差を、その手前の字の letter-spacing に
+  const gaps = new Array(units.length).fill(0);
+  let prev = -1;
+  for (let k = 0; k < units.length; k++) {
+    if (p[k] === null) continue;
+    if (prev >= 0) {
+      let a = 0;
+      for (let j = prev; j < k; j++) a += adv[j];
+      gaps[k - 1] = (p[k] - p[prev]) * scale - a;
+    }
+    prev = k;
+  }
+  const inner = gaps.slice(0, prev);
+  if (inner.length < 1) return false;
+  const mean = inner.reduce((x, y) => x + y, 0) / inner.length;
+  if (inner.every((g) => Math.abs(g - mean) < 0.15 * size)) return false;   // 揃っている
+  span.textContent = '';
+  let k = 0;
+  while (k < units.length) {
+    let j = k + 1;
+    const g = gaps[k];
+    while (j < units.length && Math.abs(gaps[j] - g) < 0.05 * size) j++;
+    const part = document.createElement('span');
+    part.className = 'ls';
+    part.textContent = units.slice(k, j);
+    if (Math.abs(g) >= 0.05 * size) part.style.letterSpacing = g + 'px';
+    span.appendChild(part);
+    k = j;
+  }
+  return true;
+}
+
 async function textLayer(page, vp, div) {
   div.className = 'textLayer';
   div.style.width = page.width + 'px';
@@ -137,8 +246,10 @@ async function textLayer(page, vp, div) {
       span.style.fontSize = size + 'px';
       measure.font = `${size}px sans-serif`;
       const natural = measure.measureText(r.s).width;
-      if (r.v) {
-        span.className = 'v';
+      if (r.v) span.className = 'v';
+      if (spaceOut(span, r, size, r.v ? page.height : page.width)) {
+        // the glyphs placed one by one (letter-spacing): no stretch
+      } else if (r.v) {
         if (natural > 0) span.style.transform = `scaleY(${h / natural})`;
       } else if (natural > 0) {
         span.style.transform = `scaleX(${w / natural})`;
@@ -165,9 +276,12 @@ document.addEventListener('pointerup', () => {
 // 文字とリンクの層は、見えているページを描き終えて**手が空いてから**、いまのページに近い順に全ページぶん足す。
 // 層づくりで何か詰まっても、PDF そのものは必ず出る。層は絵と違って捨てない: VS Code の
 // 検索（Ctrl+F）は DOM の文字を探すので、全ページに層があれば PDF 全体を探せる
-// 部分ずつ読む大きな PDF（partial）では、いまのページの前後 NEAR ページだけ（全ページだと PDF をまるごと読むことになる。
-// 字を取り出すだけでも PDFium は頁の画像まで読む）。スクロールしたら report が続きを頼む
-const NEAR = 20;
+// 部分ずつ読む大きな PDF（partial）では、まずいまのページの前後 NEAR ページ（字を取り出すだけでも PDFium は頁の画像まで
+// 読むので、全ページだと PDF をまるごと読むことになる）。そこに文字があれば（文字の層のある PDF）、残りのページも
+// 手が空いているときに FAR_PAUSE ずつ間を空けて足す（Ctrl+F が PDF 全体を探せるように。読んだバイトは worker の
+// キャッシュの上限で捨てる）。文字のないスキャンは前後 NEAR ページで止める（まるごと読まない）。
+// スクロールしたら report が続きを頼む
+const NEAR = 20, FAR_PAUSE = 40;
 let layering = false, layerAgain = false;
 async function addLayers() {
   if (layering) { layerAgain = true; return; }          // 走っている回が終わってから、いまの世代でもう一度
@@ -182,13 +296,16 @@ async function addLayersNow(gen0) {
     await new Promise((r) => setTimeout(r));  // スクロールを止めない
     if (gen !== gen0) return;                 // 次の PDF・次の倍率が来たら、古い層は作らない
     const at = current;
+    const near = doc && doc.partial && !doc.hasText ? NEAR : Infinity;
     let slot = null, best = Infinity;
     slots.forEach((s, i) => {
-      if (doc && doc.partial && Math.abs(i - at) > NEAR) return;
+      if (Math.abs(i - at) > near) return;
       const need = !s.layers || (s.text && s.textScale !== s.vp.scale);
       if (need && Math.abs(i - at) < best) { best = Math.abs(i - at); slot = s; }
     });
     if (!slot) return;
+    if (doc.partial && best > NEAR) await new Promise((r) => setTimeout(r, FAR_PAUSE));   // 遠いページはゆっくり
+    if (gen !== gen0) return;
     if (slot.layers) {                        // 倍率が変わった: 層の transform を合わせるだけ
       setTextScale(slot.text.div, slot.vp.scale);
       slot.textScale = slot.vp.scale;
@@ -200,6 +317,7 @@ async function addLayersNow(gen0) {
     const tl = await textLayer(slot.page, slot.vp, div);
     if (gen !== gen0) { div.remove(); return; }   // 途中で並べ直した: 作りかけは捨てる（次の世代が作り直す）
     if (tl) { slot.text = { div }; slot.textScale = slot.vp.scale; }
+    if (tl && tl.runs.length && doc && !doc.hasText) { doc.hasText = true; layerAgain = true; }   // 遠いページも
     try {
       const l = await linkLayer(slot.page);
       if (gen !== gen0) { slot.layers = false; if (slot.text) slot.text = null; div.remove(); return; }
@@ -552,6 +670,119 @@ async function buildOutline() {
 }
 let outlineDests = [];
 
+// ---- 頁の縮小一覧（左の帯）。押すとその頁へ飛ぶ（「戻る」の履歴に積む）。絵は帯で見えている頁だけ、本文を描き終えて
+// 手が空いたときに一枚ずつ描く（部分ずつ読む大きな PDF でも、読むのは見えている頁だけ）。PDF を読み込み直したら
+// 作り直す。開いているかは webview の状態に残す。ボタン #thumbs はホストの HTML になければここで足す
+const THUMB_W = 120;
+const main = document.createElement('div');
+main.id = 'main';
+view.parentNode.insertBefore(main, view);
+const side = document.createElement('div');
+side.id = 'sidebar';
+main.append(side, view);
+const thumbsBtn = document.getElementById('thumbs') || (() => {
+  const b = document.createElement('button');
+  b.id = 'thumbs';
+  b.textContent = '▤';
+  b.title = 'Page thumbnails';
+  bar.insertBefore(b, document.getElementById('label').nextSibling);
+  return b;
+})();
+let sideItems = [];          // { box, canvas, task, want, doc, i }
+let sideObserver = null, sideDrawing = false, sideDoc = null;
+function sideOpen() { return main.classList.contains('side'); }
+function setSide(on, save = true) {
+  if (on === sideOpen()) return;
+  main.classList.toggle('side', on);
+  thumbsBtn.classList.toggle('on', on);
+  if (save) vscode.setState({ ...(vscode.getState() || {}), side: on });
+  if (on) buildSide(); else clearSide();
+  if (doc && scale <= 0) relayout();           // 幅に合わせているなら、狭くなった・広くなった幅で並べ直す
+}
+function toggleSide() { setSide(!sideOpen()); }
+thumbsBtn.onclick = toggleSide;
+function clearSide() {
+  if (sideObserver) sideObserver.disconnect();
+  sideObserver = null;
+  for (const it of sideItems) { if (it.task) it.task.cancel(); if (it.canvas) { it.canvas.width = it.canvas.height = 0; } }
+  sideItems = [];
+  sideDoc = null;
+  side.replaceChildren();
+}
+function buildSide() {
+  if (!sideOpen() || !doc) return;
+  if (sideDoc === doc) return;
+  clearSide();
+  const d = doc;
+  sideDoc = d;
+  const frag = document.createDocumentFragment();
+  sideItems = d.pages.map((page, i) => {
+    const box = document.createElement('div');
+    box.className = 'thumb';
+    const pic = document.createElement('div');
+    pic.className = 'pic';
+    pic.style.width = THUMB_W + 'px';
+    pic.style.height = Math.round(THUMB_W * page.height / page.width) + 'px';
+    const cap = document.createElement('span');
+    const name = pageLabels && pageLabels[i] && pageLabels[i] !== String(i + 1) ? `${pageLabels[i]} (${i + 1})` : String(i + 1);
+    cap.textContent = name;
+    box.append(pic, cap);
+    box.onclick = () => { if (doc === d && slots[i]) { remember(); scrollToPoint(i); report(); } };
+    frag.appendChild(box);
+    return { box, pic, page, i, canvas: null, task: null, want: false };
+  });
+  side.appendChild(frag);
+  const byBox = new Map(sideItems.map((it) => [it.box, it]));
+  sideObserver = new IntersectionObserver((entries) => {
+    for (const e of entries) {
+      const it = byBox.get(e.target);
+      if (!it) continue;
+      it.want = e.isIntersecting;
+      if (!it.want && it.task) { const t = it.task; it.task = null; t.cancel(); }
+    }
+    drawSide();
+  }, { root: side, rootMargin: '50% 0px' });
+  sideItems.forEach((it) => sideObserver.observe(it.box));
+  markSide(true);
+}
+async function drawSide() {
+  if (sideDrawing) return;
+  sideDrawing = true;
+  try {
+    for (;;) {
+      await whenIdle();                         // 本文の頁を先に
+      await new Promise((r) => setTimeout(r, 30));
+      const d = sideDoc;
+      const it = sideItems.find((x) => x.want && !x.canvas && !x.task && !x.failed);
+      if (!it || !d) return;
+      const dpr = window.devicePixelRatio || 1;
+      const c = document.createElement('canvas');
+      c.width = Math.round(THUMB_W * dpr);
+      c.height = Math.round(THUMB_W * dpr * it.page.height / it.page.width);
+      const task = it.page.render(c, c.width, c.height);
+      it.task = task;
+      try { await task.promise; } catch (e) { if (it.task === task) { it.task = null; it.failed = true; } continue; }
+      if (it.task !== task || sideDoc !== d) { c.width = c.height = 0; continue; }
+      it.task = null;
+      it.canvas = c;
+      it.pic.appendChild(c);
+    }
+  } finally { sideDrawing = false; }
+}
+let sideMarked = -1;
+function markSide(force) {
+  if (!sideItems.length) return;
+  if (!force && sideMarked === current) return;
+  if (sideItems[sideMarked]) sideItems[sideMarked].box.classList.remove('current');
+  sideMarked = current;
+  const it = sideItems[current];
+  if (!it) return;
+  it.box.classList.add('current');
+  // 帯の外なら、見えるところまで動かす（帯を手でスクロールしているときは、外れたときだけ）
+  const r = it.box.getBoundingClientRect(), v = side.getBoundingClientRect();
+  if (r.top < v.top || r.bottom > v.bottom) side.scrollTop += r.top - v.top - (v.height - r.height) / 2;
+}
+
 // timing: Octavo's preview (Refolio's viewer API) sends how long the build took; the time to show the first page is
 // added and sent back
 // src: { data } (the PDF's bytes) or { size, gen } (read in parts through the host)
@@ -576,6 +807,7 @@ async function render(src, timing) {
     message.classList.remove('on');
     report(true);
     buildOutline();
+    if (saved && saved.side && !sideOpen()) setSide(true, false); else buildSide();
     if (timing) vscode.postMessage({ type: 'timing', text: `${timing}; shown in ${Math.round(performance.now() - t0)} ms` });
   } catch (e) {
     if (!(e && e.quiet)) show_error(String(e && e.message ? e.message : e));
@@ -642,13 +874,36 @@ function findText(idx, needle, ratio) {
   return best;
 }
 
+// 「ここへ」の行き先がそのまま来たとき（{ at: { page, y } }: page は 0 始まり、y はページの上からの割合）の
+// view 上の位置。ページ数が減っていたら最後のページに収める。使えない形なら null（文字で探す方へ）
+function syncPoint(at) {
+  if (!at || typeof at.page !== 'number' || !isFinite(at.page) || !pageBoxes.length) return null;
+  const box = pageBoxes[Math.min(pageBoxes.length - 1, Math.max(0, Math.floor(at.page)))];
+  if (!box) return null;
+  const y = typeof at.y === 'number' && isFinite(at.y) ? Math.min(1, Math.max(0, at.y)) : 0;
+  const r = box.getBoundingClientRect();
+  return view.scrollTop + r.top - view.getBoundingClientRect().top + y * r.height;
+}
+
 let syncSeq = 0;
 async function applySync(m) {
   if (!follow || !doc) return;
+  const seq = ++syncSeq;   // 文字で探している途中の古い「ここへ」は、これで捨てられる
+  let top = syncPoint(m.at);
+  if (top === null) top = await findSync(m, seq);
+  if (top === null) return;
+  // すでに見える位置（上から 12%〜80%）なら動かさない。1行打つたびに画面が揺れないように
+  const rel = top - view.scrollTop;
+  if (rel < view.clientHeight * 0.12 || rel > view.clientHeight * 0.8) {
+    view.scrollTop = Math.max(0, top - view.clientHeight * 0.3);
+  }
+}
+
+// 古い形の「ここへ」（{ needles, ratio }）: カーソルの行の文字を PDF から探し、無ければ割合だけで合わせる
+async function findSync(m, seq) {
   const d0 = doc;
-  const seq = ++syncSeq;
   const idx = await indexText(d0);
-  if (doc !== d0 || seq !== syncSeq) return;   // 待っている間に次の PDF か、もっと新しい「ここへ」が来た
+  if (doc !== d0 || seq !== syncSeq) return null;   // 待っている間に次の PDF か、もっと新しい「ここへ」が来た
   const ratio = Math.min(1, Math.max(0, m.ratio || 0));
   let hit = null;
   for (const raw of m.needles || []) {
@@ -657,19 +912,9 @@ async function applySync(m) {
     hit = findText(idx, needle, ratio);
     if (hit) break;
   }
-  let top;
-  if (hit && pageBoxes[hit.page]) {
-    const r = pageBoxes[hit.page].getBoundingClientRect();
-    top = view.scrollTop + r.top - view.getBoundingClientRect().top + hit.y * r.height;
-  } else {
-    // 割合だけで合わせる
-    top = ratio * (view.scrollHeight - view.clientHeight) + view.clientHeight * 0.3;
-  }
-  // すでに見える位置（上から 12%〜80%）なら動かさない。1行打つたびに画面が揺れないように
-  const rel = top - view.scrollTop;
-  if (rel < view.clientHeight * 0.12 || rel > view.clientHeight * 0.8) {
-    view.scrollTop = Math.max(0, top - view.clientHeight * 0.3);
-  }
+  if (hit && pageBoxes[hit.page]) return syncPoint({ page: hit.page, y: hit.y });
+  // 割合だけで合わせる
+  return ratio * (view.scrollHeight - view.clientHeight) + view.clientHeight * 0.3;
 }
 
 function setFollow(on) {
@@ -726,10 +971,11 @@ function report(force) {
   const i = a ? a.i : 0;
   if (i !== current && doc.partial) setTimeout(() => addLayers(gen));
   current = i;
+  markSide();
   const zoom = Math.round((slots[i] ? slots[i].vp.scale : 1) * 100);
   const label = pageLabels && pageLabels[i] && pageLabels[i] !== String(i + 1) ? pageLabels[i] : null;
   pagesLabel.textContent = (label ? `${label} (${i + 1})` : String(i + 1)) + ' / ' + doc.numPages;
-  vscode.setState({ page: i, frac: a ? a.frac : 0, scale, src });
+  vscode.setState({ page: i, frac: a ? a.frac : 0, scale, src, side: sideOpen() });
   const key = `${i}/${doc.numPages}/${zoom}/${scale}`;
   if (!force && key === reported) return;
   reported = key;
@@ -750,6 +996,7 @@ function goToPage(p) {
   if (pageLabels) i = pageLabels.indexOf(String(p));
   if (i < 0) i = Number(p) - 1;
   if (!Number.isInteger(i) || i < 0 || i >= slots.length) return;
+  remember();
   scrollToPoint(i);
 }
 
@@ -783,6 +1030,10 @@ window.addEventListener('message', (ev) => {
     if (rendering || !doc) pendingSync = m; else applySync(m);
   } else if (m.type === 'goToPage') {
     goToPage(m.page);
+  } else if (m.type === 'thumbnails') {
+    toggleSide();
+  } else if (m.type === 'history') {
+    if (m.go === 'back') goBack(); else if (m.go === 'forward') goForward();
   } else if (m.type === 'goToOutline') {
     goTo(outlineDests[m.index]);
   } else if (m.type === 'zoom') {

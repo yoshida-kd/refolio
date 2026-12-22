@@ -2,8 +2,8 @@
   "name": "refolio",
   "displayName": "%extension.displayName%",
   "description": "%extension.description%",
-  "version": "0.2.3",
-  "refolioCli": "0.2.3",
+  "version": "0.2.4",
+  "refolioCli": "0.2.4",
   "publisher": "yoshida-kd",
   "license": "MIT",
   "repository": {
@@ -155,6 +155,26 @@
         "icon": "$(list-tree)"
       },
       {
+        "command": "refolio.pdf.thumbnails",
+        "title": "%command.pdfThumbnails.title%",
+        "category": "Refolio",
+        "icon": "$(layout-sidebar-left)"
+      },
+      {
+        "command": "refolio.pdf.back",
+        "title": "%command.pdfBack.title%",
+        "category": "Refolio",
+        "icon": "$(arrow-left)",
+        "enablement": "refolio.pdf.canGoBack"
+      },
+      {
+        "command": "refolio.pdf.forward",
+        "title": "%command.pdfForward.title%",
+        "category": "Refolio",
+        "icon": "$(arrow-right)",
+        "enablement": "refolio.pdf.canGoForward"
+      },
+      {
         "command": "refolio.pdf.zoomIn",
         "title": "%command.pdfZoomIn.title%",
         "category": "Refolio",
@@ -234,6 +254,18 @@
           "when": "activeCustomEditorId == 'refolio.pdf'"
         },
         {
+          "command": "refolio.pdf.thumbnails",
+          "when": "activeCustomEditorId == 'refolio.pdf'"
+        },
+        {
+          "command": "refolio.pdf.back",
+          "when": "activeCustomEditorId == 'refolio.pdf'"
+        },
+        {
+          "command": "refolio.pdf.forward",
+          "when": "activeCustomEditorId == 'refolio.pdf'"
+        },
+        {
           "command": "refolio.pdf.zoomIn",
           "when": "activeCustomEditorId == 'refolio.pdf'"
         },
@@ -255,6 +287,21 @@
         }
       ],
       "editor/title": [
+        {
+          "command": "refolio.pdf.thumbnails",
+          "when": "activeCustomEditorId == 'refolio.pdf'",
+          "group": "navigation@7"
+        },
+        {
+          "command": "refolio.pdf.back",
+          "when": "activeCustomEditorId == 'refolio.pdf'",
+          "group": "navigation@8"
+        },
+        {
+          "command": "refolio.pdf.forward",
+          "when": "activeCustomEditorId == 'refolio.pdf'",
+          "group": "navigation@9"
+        },
         {
           "command": "refolio.pdf.zoomOut",
           "when": "activeCustomEditorId == 'refolio.pdf'",

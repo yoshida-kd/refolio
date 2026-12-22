@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.2.4 — refolio 0.2.4
+
+- PDF viewer: page thumbnails in a sidebar (a button in the title bar); a click jumps to the page.
+- PDF viewer: back and forward (Alt+Left / Alt+Right, and buttons) after a link, a bookmark, a section or a page jump.
+- PDF viewer: Ctrl+F searches the whole of a PDF over 100 MB when it has text, not only the 20 pages around the one
+  shown. The far pages' text is added while the viewer is idle, so wait a little after opening.
+- PDF viewer: Ctrl+F colours what it finds over the print. Before, the hidden text was written in black on top and hid
+  the scan.
+- PDF viewer: selections and matches sit on the glyphs when a line's letter spacing is uneven.
+- Page curl: the last one or two glyphs of a line at the spine hang or rise less often. Most straightened pages change
+  a little, and the text may sit a few pixels elsewhere on the page.
+- A thin dark streak along the spine edge is wiped; print in the text block is kept.
+
 ## 0.2.3 — refolio 0.2.3
 
 - PDF viewer: PDFium (as WebAssembly) draws the pages instead of pdf.js: two to three times faster on scans.

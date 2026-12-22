@@ -20,10 +20,29 @@ body {
   color: var(--vscode-button-secondaryForeground, var(--vscode-foreground));
   background: var(--vscode-button-secondaryBackground, rgba(128,128,128,.18));
 }
-#bar button:hover { background: var(--vscode-button-secondaryHoverBackground, rgba(128,128,128,.3)); }
+#bar button:hover:enabled { background: var(--vscode-button-secondaryHoverBackground, rgba(128,128,128,.3)); }
+#bar button:disabled { opacity: .4; cursor: default; }
 #bar.busy #label::after {
   content: ' …'; opacity: .7;
 }
+/* 頁の縮小一覧（左の帯）と本文 */
+#main { flex: 1 1 auto; display: flex; min-height: 0; }
+#main > #view { min-width: 0; }
+#sidebar {
+  display: none; flex: none; width: 152px; overflow-y: auto; padding: 10px 0;
+  border-right: 1px solid var(--vscode-panel-border, rgba(128,128,128,.35));
+  background: var(--vscode-sideBar-background, transparent);
+}
+#main.side #sidebar { display: block; }
+#sidebar .thumb {
+  display: flex; flex-direction: column; align-items: center; gap: 3px;
+  padding: 5px 0; cursor: pointer; font-size: .85em; opacity: .85;
+}
+#sidebar .thumb:hover { background: var(--vscode-list-hoverBackground, rgba(128,128,128,.2)); }
+#sidebar .thumb.current { opacity: 1; background: var(--vscode-list-inactiveSelectionBackground, rgba(128,128,128,.3)); }
+#sidebar .pic { background: #fff; box-shadow: 0 1px 4px rgba(0,0,0,.35); content-visibility: auto; }
+#sidebar .thumb.current .pic { outline: 2px solid var(--vscode-focusBorder, #0078d4); }
+#sidebar canvas { display: block; width: 100%; height: 100%; }
 /* scrollbar-gutter: 縦のスクロールバーが出ても幅が変わらないように（幅に合わせたページが横にはみ出さない） */
 #view { flex: 1 1 auto; overflow: auto; padding: 10px 0 24px; scrollbar-gutter: stable; }
 #pages-host { display: flex; flex-direction: column; align-items: center; gap: 10px; }
@@ -49,8 +68,13 @@ body {
   color: transparent; position: absolute; white-space: pre;
   cursor: text; transform-origin: 0% 0%; user-select: text;
 }
+.textLayer span.ls { position: static; }
 .textLayer span.v { writing-mode: vertical-rl; cursor: vertical-text; }
 .textLayer ::selection { background: rgba(0, 100, 255, .3); color: transparent; }
+/* Ctrl+F: the matches coloured like a marker pen; without this the browser writes the layer's text in black over the print.
+   Rules of their own: a browser that does not know ::search-text drops only them. */
+.textLayer ::search-text { background-color: rgba(255, 214, 0, .4); color: transparent; }
+.textLayer ::search-text:current { background-color: rgba(255, 120, 0, .5); color: transparent; }
 .textLayer .endOfContent { display: block; position: absolute; inset: 100% 0 0; z-index: 0; cursor: default; user-select: none; }
 .textLayer.selecting .endOfContent { top: 0; }
 /* リンクの層（文字の層より上） */
@@ -107,4 +131,4 @@ body {
   color: var(--vscode-foreground); font-size: 16px; line-height: 1;
 }
 
-#follow.on { background: var(--vscode-button-background); color: var(--vscode-button-foreground); }
+#follow.on, #thumbs.on { background: var(--vscode-button-background); color: var(--vscode-button-foreground); }

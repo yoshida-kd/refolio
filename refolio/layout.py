@@ -708,6 +708,10 @@ def clear_spine(view_img, part, s=1.0, dark=160, pad=.7, lean=.1):
     # as high (METI 2010 46_R: 12 x 58 px, 17 px short of the edge, kept as print, and the grey band beside the
     # last lines stayed with it; 82_R, 136_R)
     sized &= ~((x + bw >= sw - .5 * ch) & (bw <= .4 * ch) & (bh >= 3 * bw))
+    # ... and within a glyph of it when it lies more than 2 glyphs beyond the text block (METI 1995 honbun_224_L: a
+    # piece 7 x 39 px at half size, .84 glyph from the edge and 5 glyphs past the block, kept as print, and a short
+    # vertical line stayed by the spine)
+    sized &= ~((x + bw >= sw - ch) & (x > text_end + 2 * ch) & (bw <= .4 * ch) & (bh >= 3 * bw))
     big = ((bh > 3 * ch) | (bw > 4 * ch)) & ~edge & (x + bw <= text_end + .5 * ch)
     # nor the wedge in the top (bottom) corner when it stops a few pixels short of the border: wholly above (below)
     # the text block, starting within 2 glyphs of the top (bottom) and filling under .3 of its box; a rule or a figure
@@ -779,7 +783,8 @@ def clear_spine(view_img, part, s=1.0, dark=160, pad=.7, lean=.1):
     core[np.unique(jlab[np.isin(lab, np.nonzero(corner)[0] + 1)])] = True
     core[0] = False
     gedge = (gx <= e) | (gy <= e) | (gx + gw >= sw - e) | (gy + gh >= sh - e) | core[1:] | \
-        ((gx + gw >= sw - .5 * ch) & (gw <= .4 * ch) & (gh >= 3 * gw))      # the streak at the spine edge, joined
+        ((gx + gw >= sw - .5 * ch) & (gw <= .4 * ch) & (gh >= 3 * gw)) | \
+        ((gx + gw >= sw - ch) & (gx > text_end + 2 * ch) & (gw <= .4 * ch) & (gh >= 3 * gw))   # the streak, joined
     gsized = (gh >= .3 * ch) & (gh <= 3 * ch) & (gw >= .25 * ch) & (gw <= 4 * ch) & ~gedge & ~has[1:]
     gwhite = lgrey[np.clip(gy + gh // 2, 0, sh - 1), np.clip(gx + gw // 2, 0, sw - 1)] <= lean
     gprint = gsized & gwhite
