@@ -2,8 +2,8 @@
   "name": "refolio",
   "displayName": "%extension.displayName%",
   "description": "%extension.description%",
-  "version": "0.2.4",
-  "refolioCli": "0.2.4",
+  "version": "0.2.5",
+  "refolioCli": "0.2.5",
   "publisher": "yoshida-kd",
   "license": "MIT",
   "repository": {

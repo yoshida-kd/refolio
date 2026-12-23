@@ -70,10 +70,21 @@ def shadow(gray, side):
     return float(1 - p.min() / paper), float(k / len(p))
 
 
-def text_lines(m, ch, spine=None, near=0, cc=None):
+def column_index(m, ch):
+    """Index of the column each x lies in: vertical rules (a run of ink over 8 glyphs tall, allowed to wander 2 px
+    sideways) split the page. Glyphs are never chained across one."""
+    d = cv2.dilate(m.astype(np.uint8), np.ones((1, 5), np.uint8))
+    rule = cv2.morphologyEx(d, cv2.MORPH_OPEN, np.ones((max(3, int(8 * ch)), 1), np.uint8))
+    on = rule.any(0).astype(int)
+    return np.cumsum(np.diff(np.r_[0, on]) == 1) * 2 - on      # 0, rule, 2, rule, 4 ...: halved below
+
+
+def text_lines(m, ch, spine=None, near=0, cc=None, gap=2.5, columns=None):
     """Group glyph components of a boolean mask into horizontal text lines: list of arrays (x_center, y_bottom, w, h).
     spine ("left" / "right"): also take the spine-most glyph joined to its furigana (_spine_ruby), within `near`
-    pixels of that edge; the arrays then have a 5th column, 1 for such a glyph. cc: components(m), when known."""
+    pixels of that edge; the arrays then have a 5th column, 1 for such a glyph. cc: components(m), when known.
+    gap: the farthest two neighbours of a line may be apart (centre to centre, glyph heights).
+    columns: column_index(m, ch): no line goes across a vertical rule."""
     n, st, cen = cc = cc or components(m)
     comps = [(cen[i][0], st[i, 1] + st[i, 3], st[i, 2], st[i, 3]) for i in range(1, n)
              if .5 * ch <= st[i, 3] <= 1.6 * ch and st[i, 2] <= 2 * ch]
@@ -83,7 +94,9 @@ def text_lines(m, ch, spine=None, near=0, cc=None):
         best = None
         for L in lines:
             x, y = L[-1][0], L[-1][1]
-            if 0 < c[0] - x <= 2.5 * ch and abs(c[1] - y) <= .35 * ch:
+            if 0 < c[0] - x <= gap * ch and abs(c[1] - y) <= .35 * ch:
+                if columns is not None and columns[int(x)] // 2 != columns[int(c[0])] // 2:
+                    continue
                 if best is None or abs(c[1] - y) < abs(c[1] - best[-1][1]):
                     best = L
         if best is None:

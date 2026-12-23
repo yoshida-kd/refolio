@@ -1,4 +1,4 @@
-/* Octavo のプレビュー。VS Code のテーマ色をそのまま使う。 */
+/* Refolio の PDF ビューア。VS Code のテーマ色をそのまま使う。 */
 html, body { height: 100%; margin: 0; }
 body {
   display: flex; flex-direction: column;
@@ -22,9 +22,6 @@ body {
 }
 #bar button:hover:enabled { background: var(--vscode-button-secondaryHoverBackground, rgba(128,128,128,.3)); }
 #bar button:disabled { opacity: .4; cursor: default; }
-#bar.busy #label::after {
-  content: ' …'; opacity: .7;
-}
 /* 頁の縮小一覧（左の帯）と本文 */
 #main { flex: 1 1 auto; display: flex; min-height: 0; }
 #main > #view { min-width: 0; }
@@ -105,30 +102,4 @@ body {
   background: var(--vscode-inputValidation-errorBackground, rgba(229,20,0,.12));
 }
 #message.on { display: block; }
-/* 分析が古いときの帯（ボタンで実行する） */
-#stale {
-  display: none; flex: none; align-items: center; gap: 10px;
-  padding: 6px 10px;
-  border-bottom: 1px solid var(--vscode-editorWarning-foreground, #cca700);
-  background: var(--vscode-inputValidation-warningBackground, rgba(204,167,0,.15));
-}
-#stale.on { display: flex; }
-#stale-text { flex: 1 1 auto; }
-#stale-run {
-  flex: none; border: none; border-radius: 3px; padding: 3px 10px; cursor: pointer;
-  color: var(--vscode-button-foreground);
-  background: var(--vscode-button-background);
-}
-#stale-run:hover { background: var(--vscode-button-hoverBackground); }
-#stale-mark {
-  flex: none; border: none; border-radius: 3px; padding: 3px 10px; cursor: pointer;
-  color: var(--vscode-button-secondaryForeground, var(--vscode-foreground));
-  background: var(--vscode-button-secondaryBackground, rgba(128,128,128,.2));
-}
-#stale-mark:hover { background: var(--vscode-button-secondaryHoverBackground, rgba(128,128,128,.3)); }
-#stale-close {
-  flex: none; border: none; background: none; cursor: pointer; padding: 0 4px;
-  color: var(--vscode-foreground); font-size: 16px; line-height: 1;
-}
-
-#follow.on, #thumbs.on { background: var(--vscode-button-background); color: var(--vscode-button-foreground); }
+#thumbs.on { background: var(--vscode-button-background); color: var(--vscode-button-foreground); }

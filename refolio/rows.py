@@ -27,18 +27,9 @@ import numpy as np
 
 from .paths import default_workers
 from .illum import flatten
-from .metrics import char_height
+from .metrics import char_height, column_index
 
 GAP, JOIN_DY, JOIN_GAP = 2.5, .3, 6.0
-
-
-def _rules(m, ch):
-    """Index of the column each x lies in: vertical rules (a run of ink over 8 glyphs tall, allowed to wander 2 px
-    sideways) split the page. Glyphs are never chained across one."""
-    d = cv2.dilate(m.astype(np.uint8), np.ones((1, 5), np.uint8))
-    rule = cv2.morphologyEx(d, cv2.MORPH_OPEN, np.ones((max(3, int(8 * ch)), 1), np.uint8))
-    on = rule.any(0).astype(int)
-    return np.cumsum(np.diff(np.r_[0, on]) == 1) * 2 - on      # 0, rule, 2, rule, 4 ...: halved below
 
 
 def page_rows(gray):
@@ -76,7 +67,7 @@ def page_rows(gray):
             stacks.append(list(p))
     comps += [tuple(float(v) for v in q) for q in stacks if .5 * ch <= q[3] - q[1] <= 1.6 * ch]
     comps.sort()
-    col = _rules(m, ch)
+    col = column_index(m, ch)
     at = lambda x: int(col[min(max(int(x), 0), len(col) - 1)]) // 2   # noqa: E731  column between rules
     pieces = []
     for c in comps:

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.5 — refolio 0.2.5
+
+- Page curl on faintly printed pages: the lines of print are found with the lighter strokes too, and the broken pieces
+  of a glyph are taken together. On such pages 0.2.4 could move the end of a nearly straight line up or down; those
+  lines stay straight now, and about half as many names or fewer end high or low at the spine. A slight curl is
+  straightened on them too. Normally printed pages come out as in 0.2.4.
+- PDF viewer: unused code taken out; nothing changes on the screen.
+
 ## 0.2.4 — refolio 0.2.4
 
 - PDF viewer: page thumbnails in a sidebar (a button in the title bar); a click jumps to the page.

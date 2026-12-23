@@ -11,19 +11,38 @@ import numpy as np
 
 from .geometry import STEP
 from .illum import flatten
-from .metrics import char_height, components, text_lines
+from .metrics import char_height, column_index, components, text_lines
 
 
 FIT_RMS = .1     # _vertical_field: a line off its quadratic by more than this (glyph heights, rms) is two rows
 FLAT_FROM = .5   # _vertical_field: lines that end farther than this share of the width from the spine are straight
 BULGE = .25      # _line_samples: a line of 3-4 glyphs whose quadratic turns back this far (glyph heights) is straight
+FAINT = 1.3      # faint: pixels under 175 over pixels under 150 (flattened) from which a page is faintly printed
+GLYPH_W = 1.15   # _whole_glyphs: the width of one glyph, pieces and all (glyph heights)
 SHORT_NEAR = .25  # _vertical_field: lines that end within this share of the width of the spine may be short
 
 
-def _line_samples(L, ch, w, spine, gw, sc, samples, window=None):
+def _whole_glyphs(L, ch):
+    """The pieces of one glyph joined: neighbours that fit together in GLYPH_W glyph heights become one (its middle,
+    its lowest bottom)."""
+    L = L[np.argsort(L[:, 0], kind="stable")]
+    out = []
+    for x, y, w, h in L[:, :4]:
+        a, b = x - w / 2, x + w / 2
+        if out and max(b, out[-1][1]) - out[-1][0] <= GLYPH_W * ch:
+            q = out[-1]
+            q[1], q[2], q[3] = max(b, q[1]), max(y, q[2]), max(h, q[3])
+        else:
+            out.append([a, b, y, h])
+    return np.array([[(a + b) / 2, y, b - a, h] for a, b, y, h in out]).reshape(-1, 4)
+
+
+def _line_samples(L, ch, w, spine, gw, sc, samples, window=None, pieces=False):
     """Add one text line's samples (ref y, dy) to `samples` per grid column; window: (lo, hi) in small-image x, the
     only columns it may give samples to. See _vertical_field."""
     L = L[L[:, 3] >= .8 * ch]
+    if pieces:
+        L = _whole_glyphs(L, ch)
     if len(L) < 3:
         return
     x, y = L[:, 0], L[:, 1]
@@ -68,7 +87,7 @@ def _line_samples(L, ch, w, spine, gw, sc, samples, window=None):
                 samples[gx].append((ref * sc, d * sc))
 
 
-def _vertical_field(lines, ch, w, spine, gw, gh, sc):
+def _vertical_field(lines, ch, w, spine, gw, gh, sc, pieces=False):
     """dy on a (gh, gw) grid of the input (STEP spacing, full resolution): input y = output y + dy.
     A quadratic per text line through the bottoms of its glyphs at least .8 high: with the small ones (the furigana
     under a name, small kana, commas) a line's curve followed their lower bottoms, neighbouring lines got different
@@ -87,10 +106,10 @@ def _vertical_field(lines, ch, w, spine, gw, gh, sc):
             cut = g[0] - 3 * ch if spine == "right" else g[0] + 3 * ch
             end, rest = ((cut, np.inf), (-np.inf, cut)) if spine == "right" else ((-np.inf, cut), (cut, np.inf))
             if (L[:, 4] == 0).sum() >= 4:                # text_lines kept it before only with 4 glyphs
-                _line_samples(L[L[:, 4] == 0, :4], ch, w, spine, gw, sc, samples, rest)
-            _line_samples(L[:, :4], ch, w, spine, gw, sc, samples, end)
+                _line_samples(L[L[:, 4] == 0, :4], ch, w, spine, gw, sc, samples, rest, pieces)
+            _line_samples(L[:, :4], ch, w, spine, gw, sc, samples, end, pieces)
         else:
-            _line_samples(L[:, :4], ch, w, spine, gw, sc, samples)
+            _line_samples(L[:, :4], ch, w, spine, gw, sc, samples, pieces=pieces)
     dy = np.zeros((gh, gw), np.float32)
     have = [i for i in range(gw) if len(samples[i]) >= 2]
     if not have:
@@ -161,6 +180,14 @@ def _shade_scale(small, m, ch, spine, sc, reach=.3, max_s=2.5, k=None, cc=None):
     return cv2.resize(s.reshape(1, -1), (int(w * sc), 1), interpolation=cv2.INTER_LINEAR).ravel(), k, int(sel.sum())
 
 
+def faint(flat):
+    """Whether a page (flattened) is printed so faintly that its strokes break up in the mask for normal print. METI, 5th
+    to 95th percentile of the pages: 1.15-1.28 in 1971, 2009, 2010, 2013, 2019; 1.30-2.34 in 1995, 2022, 2023."""
+    h, w = flat.shape
+    a = flat[int(.1 * h):int(.9 * h), int(.15 * w):int(.85 * w)]
+    return (a < 175).sum() > FAINT * max(1, (a < 150).sum())
+
+
 FIT_MIN = 20     # glyphs in the shadow (u > .2) that make the shadow fit trustworthy enough to go below k_min
 
 
@@ -171,15 +198,26 @@ def dewarp(gray, spine, scale=2, stretch=True, method="glyphs", k=None, k_min=0.
     render=False: out is None (the tables only: apply(gray, map_x, map_y, (info["width_out"], H)) gives it)."""
     H, W = gray.shape
     small = cv2.resize(gray, (W // scale, H // scale), interpolation=cv2.INTER_AREA)
-    m = flatten(small) < 150
+    flat = flatten(small)
+    m = flat < 150
     cc = components(m)                                  # one labelling of m for every measure below
     ch = char_height(m, cc)
-    info = dict(char_px=ch * scale, lines=0, stretch_max=1.0, dy_max=0.0)
+    info = dict(char_px=ch * scale, lines=0, stretch_max=1.0, dy_max=0.0, faint=False)
     if not ch:
         return gray.copy(), None, None, info
-    lines = text_lines(m, ch, spine=spine, near=SHORT_NEAR * small.shape[1], cc=cc)
+    near = SHORT_NEAR * small.shape[1]
+    light = info["faint"] = faint(flat)
+    if light:
+        # thin strokes fall apart at 150: the lines are looked for with the lighter ones, and across wider gaps (the
+        # glyphs of a name set wide lose their outer pieces). On normal print the same joins neighbours and is worse
+        # No line across a column's rule: over the wide gap a name joined the title in the next column, a
+        # little higher or lower, and both got a bend (METI 2023 8_L, 2022 138_L)
+        thin = flat < 175
+        lines = text_lines(thin, ch, spine=spine, near=near, gap=3.6, columns=column_index(thin, ch))
+    else:
+        lines = text_lines(m, ch, spine=spine, near=near, cc=cc)
     gw, gh = -(-W // STEP) + 1, -(-H // STEP) + 1
-    dy, nl = _vertical_field(lines, ch, W, spine, gw, gh, scale)
+    dy, nl = _vertical_field(lines, ch, W, spine, gw, gh, scale, pieces=light)
     info["lines"] = nl
     info["dy_measured"] = float(np.abs(dy).max())
     if not vertical:

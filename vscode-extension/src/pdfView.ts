@@ -1,9 +1,6 @@
-// pdfView.ts — Refolio's PDF viewer (custom editor `refolio.pdf`), the same screen as Octavo's `octavo.pdf` (PDFium in WASM).
+// pdfView.ts — Refolio's PDF viewer (custom editor `refolio.pdf`; PDFium in WASM). The page is media/preview.js + preview.css.
 //
-// media/preview.js, media/preview.css and scripts/copy-pdfjs.mjs began as copies of Octavo's (same author, MIT), with
-// pdfjs-dist at the same version. Since 2026-12-08 preview.js draws pages lazily (only near the screen) and takes the
-// PDF as bytes (base64 still read); Octavo's copy has not followed.
-// Octavo's extra controls (follow the cursor, the stale-analysis band) exist in the page but stay hidden here.
+// It began as a copy of Octavo's (same author, MIT); the parts only Octavo used were taken out on 2026-12-23.
 // Separate from Octavo's since 2026-12-22 (the user's decision): Octavo took the files of 5cd158d as its own code (from its
 // 0.8.6) and nothing is synchronised. The two tell each other only of a new PDFium or a vulnerability in it, fixes to
 // drawing / text layer / search / memory / range reads, and errors in the font or licence texts; each decides what to take.
@@ -324,7 +321,6 @@ export class PdfViewProvider implements vscode.CustomReadonlyEditorProvider {
   <span id="spacer"></span>
   <button id="back" title="${vscode.l10n.t('Back (Alt+Left)')}" disabled>←</button>
   <button id="forward" title="${vscode.l10n.t('Forward (Alt+Right)')}" disabled>→</button>
-  <button id="follow" style="display:none">⇅</button>
   <button id="out" title="${vscode.l10n.t('Zoom out')}">−</button>
   <button id="fit" title="${vscode.l10n.t('Fit to width')}">⤢</button>
   <button id="in" title="${vscode.l10n.t('Zoom in')}">＋</button>
@@ -332,7 +328,6 @@ export class PdfViewProvider implements vscode.CustomReadonlyEditorProvider {
   <span id="pages"></span>
 </div>
 <div id="outline"></div>
-<div id="stale"><span id="stale-text"></span><button id="stale-run"></button><button id="stale-mark" class="secondary"></button><button id="stale-close" class="close">×</button></div>
 <div id="view"><div id="pages-host"></div></div>
 <div id="message"></div>
 <script nonce="${n}" type="module" src="${uri('preview.js')}"></script>

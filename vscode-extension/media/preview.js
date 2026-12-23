@@ -1,10 +1,8 @@
-// Octavo と Refolio のプレビューの中身。PDFium（WebAssembly、engine.js）でページを canvas に描き、その上に
+// Refolio の PDF ビューアの中身。PDFium（WebAssembly、engine.js）でページを canvas に描き、その上に
 // 文字の層（選択・コピー・検索できる）とリンクの層（目次・相互参照・URL）を重ねる。しおり（PDF のアウトライン）は
 // ☰ から開く。
 //
-// 組み直すたびに PDF まるごとが送られてくるので、**スクロール位置を割合で
-// 覚えておいて描き直したあとに戻す**。これをしないと1文字打って保存する
-// たびに先頭へ跳ね、プレビューとして使いものにならない。
+// ファイルが変わると読み直すので、**スクロール位置を割合で覚えておいて描き直したあとに戻す**。
 import { createEngine } from './engine.js';
 
 // PDFium (WebAssembly) in a worker draws the pages (engine.js). Started before the first PDF comes (the wasm is
@@ -26,34 +24,12 @@ const bar = document.getElementById('bar');
 const label = document.getElementById('label');
 const pagesLabel = document.getElementById('pages');
 const message = document.getElementById('message');
-const staleBar = document.getElementById('stale');
-const staleText = document.getElementById('stale-text');
-const staleRun = document.getElementById('stale-run');
-const staleMark = document.getElementById('stale-mark');
-const staleClose = document.getElementById('stale-close');
-staleRun.onclick = () => vscode.postMessage({ type: 'runAnalysis' });
-staleMark.onclick = () => vscode.postMessage({ type: 'markFresh' });
-staleClose.onclick = () => vscode.postMessage({ type: 'dismissStale' });
 
 let scale = -2;           // -2 = 自動、0 = 幅に合わせる、-1 = ページ全体を入れる、正の数 = その倍率
 let doc = null;
 let rendering = false;
 let pending = null;       // 描いている最中に次の PDF が来たとき
 let pendingLayout = false; // 描いている最中に倍率が変わったとき
-// Octavo's preview: which source the panel shows ('state'), kept in the webview state with the scroll, so that the
-// panel restored after a reload can be rebuilt by Octavo
-let src = (vscode.getState() || {}).src;
-let follow = true;        // 原稿のカーソルにスクロールを合わせるか（拡張機能が決める）
-let pendingSync = null;   // 描いている最中に来た「ここへ」（描き終えてから合わせる）
-const followBtn = document.getElementById('follow');
-followBtn.onclick = () => vscode.postMessage({ type: 'toggleFollow' });
-
-function b64(data) {
-  const bin = atob(data);
-  const out = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
-  return out;
-}
 
 function ratio() {
   const max = view.scrollHeight - view.clientHeight;
@@ -85,7 +61,7 @@ function goTo(dest) {
 
 // ---- 戻る・進む（ブラウザと同じ動き）。リンク・しおり・節へ移動・ページへ移動で飛ぶ前の位置（anchor(): 画面の
 // 真ん中のページとその中の割合）を積む。戻ったあとに新しく飛んだら、進む側は捨てる。PDF を読み込み直しても
-// （Octavo は保存のたびに組み直す）履歴は残し、ページ数が減ったら最後のページに収める（toAnchor）。
+// 履歴は残し、ページ数が減ったら最後のページに収める（toAnchor）。
 // ボタン #back / #forward はホストの HTML にあればそれを使い、なければここで足す（古い HTML の写しでも動くように）
 const HISTORY_MAX = 100;
 let backStack = [], forwardStack = [];
@@ -100,7 +76,7 @@ function historyButton(id, text, title, before) {
   }
   return b;
 }
-const backBtn = historyButton('back', '←', 'Back (Alt+Left)', document.getElementById('follow') || document.getElementById('out'));
+const backBtn = historyButton('back', '←', 'Back (Alt+Left)', document.getElementById('out'));
 const forwardBtn = historyButton('forward', '→', 'Forward (Alt+Right)', backBtn.nextSibling);
 let historyShown = '';
 function historyButtons() {
@@ -605,9 +581,8 @@ async function layout(pages, keep, shown, stretch = false) {
 
 function finish() {
   rendering = false;
-  if (pending) { const b = pending; pending = null; render(b.src, b.timing); }
+  if (pending) { const b = pending; pending = null; render(b); }
   else if (pendingLayout) { pendingLayout = false; relayout(); }
-  else if (pendingSync) { const m = pendingSync; pendingSync = null; applySync(m); }
 }
 
 // 同じ PDF を、いまの倍率で並べ直す（読み直さない）
@@ -783,19 +758,15 @@ function markSide(force) {
   if (r.top < v.top || r.bottom > v.bottom) side.scrollTop += r.top - v.top - (v.height - r.height) / 2;
 }
 
-// timing: Octavo's preview (Refolio's viewer API) sends how long the build took; the time to show the first page is
-// added and sent back
 // src: { data } (the PDF's bytes) or { size, gen } (read in parts through the host)
-async function render(src, timing) {
-  if (rendering) { pending = { src, timing }; return; }
+async function render(src) {
+  if (rendering) { pending = src; return; }
   rendering = true;
-  const t0 = performance.now();
   pendingLayout = false;                      // 新しい PDF はいまの倍率で並べるので、並べ直しは要らない
   const keep = ratio();
   try {
     const next = await engine.open(src);
     doc = next;
-    textIndex = null;
     try { pageLabels = await next.labels(); } catch (e) { pageLabels = null; }
     // 初めて開くときは前に見ていたところ（webview の状態）か1ページ目を、組み直しのときはいま見えているページを、
     // 見せる前に描く
@@ -808,120 +779,12 @@ async function render(src, timing) {
     report(true);
     buildOutline();
     if (saved && saved.side && !sideOpen()) setSide(true, false); else buildSide();
-    if (timing) vscode.postMessage({ type: 'timing', text: `${timing}; shown in ${Math.round(performance.now() - t0)} ms` });
   } catch (e) {
     if (!(e && e.quiet)) show_error(String(e && e.message ? e.message : e));
   } finally {
     finish();
   }
 }
-
-// ---- 原稿のカーソルに合わせてスクロールする（forward sync）
-// SyncTeX のような「原稿の行 → PDF の位置」の対応表は Typst にないので、文字で探す:
-// 原稿のその行の頭の十数文字（と、見つからなければ直前の見出し）を PDF の文字の中から
-// 探し、同じ文が何か所かあるときは、原稿の位置の割合に近いものを取る。
-// どれも見つからなければ、割合だけで合わせる（見出しも文もない行、まだ保存していない行）。
-let textIndex = null;
-
-function normalize(s) {
-  return s.normalize('NFKC').replace(/\s+/g, '').toLowerCase();
-}
-
-// ページごとに、文字を1本につないだもの（空白なし）と、各断片の始まりと縦位置
-// 一つの PDF につき一度だけ作る（作っている途中に次の sync が来ても、同じ約束を待つ）
-function indexText(d) {
-  if (!textIndex || textIndex.doc !== d) textIndex = { doc: d, ready: buildIndex(d) };
-  return textIndex.ready;
-}
-async function buildIndex(d) {
-  const pages = [];
-  for (const page of d.pages) {
-    let runs;
-    try { runs = await page.text(); } catch (e) { runs = []; }
-    let text = '';
-    const spans = [];
-    for (const it of runs) {
-      const t = normalize(it.s || '');
-      if (!t) continue;
-      spans.push({ start: text.length, y: it.y });           // y: ページの上からの割合
-      text += t;
-    }
-    pages.push({ text, spans });
-  }
-  return { doc: d, pages };
-}
-
-function spanAt(spans, at) {
-  let lo = 0, hi = spans.length - 1, found = spans[0];
-  while (lo <= hi) {
-    const mid = (lo + hi) >> 1;
-    if (spans[mid].start <= at) { found = spans[mid]; lo = mid + 1; } else hi = mid - 1;
-  }
-  return found;
-}
-
-function findText(idx, needle, ratio) {
-  let best = null;
-  idx.pages.forEach((p, pi) => {
-    let at = -1;
-    while ((at = p.text.indexOf(needle, at + 1)) >= 0 && p.spans.length) {
-      const span = spanAt(p.spans, at);
-      const frac = (pi + span.y) / idx.pages.length;
-      const d = Math.abs(frac - ratio);
-      if (!best || d < best.d) best = { page: pi, y: span.y, d };
-    }
-  });
-  return best;
-}
-
-// 「ここへ」の行き先がそのまま来たとき（{ at: { page, y } }: page は 0 始まり、y はページの上からの割合）の
-// view 上の位置。ページ数が減っていたら最後のページに収める。使えない形なら null（文字で探す方へ）
-function syncPoint(at) {
-  if (!at || typeof at.page !== 'number' || !isFinite(at.page) || !pageBoxes.length) return null;
-  const box = pageBoxes[Math.min(pageBoxes.length - 1, Math.max(0, Math.floor(at.page)))];
-  if (!box) return null;
-  const y = typeof at.y === 'number' && isFinite(at.y) ? Math.min(1, Math.max(0, at.y)) : 0;
-  const r = box.getBoundingClientRect();
-  return view.scrollTop + r.top - view.getBoundingClientRect().top + y * r.height;
-}
-
-let syncSeq = 0;
-async function applySync(m) {
-  if (!follow || !doc) return;
-  const seq = ++syncSeq;   // 文字で探している途中の古い「ここへ」は、これで捨てられる
-  let top = syncPoint(m.at);
-  if (top === null) top = await findSync(m, seq);
-  if (top === null) return;
-  // すでに見える位置（上から 12%〜80%）なら動かさない。1行打つたびに画面が揺れないように
-  const rel = top - view.scrollTop;
-  if (rel < view.clientHeight * 0.12 || rel > view.clientHeight * 0.8) {
-    view.scrollTop = Math.max(0, top - view.clientHeight * 0.3);
-  }
-}
-
-// 古い形の「ここへ」（{ needles, ratio }）: カーソルの行の文字を PDF から探し、無ければ割合だけで合わせる
-async function findSync(m, seq) {
-  const d0 = doc;
-  const idx = await indexText(d0);
-  if (doc !== d0 || seq !== syncSeq) return null;   // 待っている間に次の PDF か、もっと新しい「ここへ」が来た
-  const ratio = Math.min(1, Math.max(0, m.ratio || 0));
-  let hit = null;
-  for (const raw of m.needles || []) {
-    const needle = normalize(raw);
-    if (needle.length < 3) continue;
-    hit = findText(idx, needle, ratio);
-    if (hit) break;
-  }
-  if (hit && pageBoxes[hit.page]) return syncPoint({ page: hit.page, y: hit.y });
-  // 割合だけで合わせる
-  return ratio * (view.scrollHeight - view.clientHeight) + view.clientHeight * 0.3;
-}
-
-function setFollow(on) {
-  follow = !!on;
-  followBtn.classList.toggle('on', follow);
-}
-setFollow(true);
 
 function show_error(text) {
   message.textContent = text;
@@ -975,7 +838,7 @@ function report(force) {
   const zoom = Math.round((slots[i] ? slots[i].vp.scale : 1) * 100);
   const label = pageLabels && pageLabels[i] && pageLabels[i] !== String(i + 1) ? pageLabels[i] : null;
   pagesLabel.textContent = (label ? `${label} (${i + 1})` : String(i + 1)) + ' / ' + doc.numPages;
-  vscode.setState({ page: i, frac: a ? a.frac : 0, scale, src, side: sideOpen() });
+  vscode.setState({ page: i, frac: a ? a.frac : 0, scale, side: sideOpen() });
   const key = `${i}/${doc.numPages}/${zoom}/${scale}`;
   if (!force && key === reported) return;
   reported = key;
@@ -1005,29 +868,16 @@ window.addEventListener('message', (ev) => {
   if (!m) return;
   if (m.type === 'pdf') {
     label.textContent = m.label || '';
-    // 拡張機能がバイト列のまま送れば、そのまま使う（base64 は古い送り方。Octavo の版が送ってきても読める）
-    // a Node Buffer posted as is arrives as JSON, {type: 'Buffer', data: [...]} (VS Code over Remote-SSH: Octavo's
-    // first try showed an empty PDF); the host should send a plain Uint8Array, but that form is read too
-    const d = m.data && m.data.type === 'Buffer' && Array.isArray(m.data.data) ? m.data.data : m.data;
-    render({ data: typeof d === 'string' ? b64(d) : d instanceof Uint8Array ? d : new Uint8Array(d) }, m.timing);
+    render({ data: m.data instanceof Uint8Array ? m.data : new Uint8Array(m.data) });
   } else if (m.type === 'pdfFile') {
     // a big PDF: its size and a mark of its version (gen); the bytes come as 'bytes' when the engine asks ('read')
     label.textContent = m.label || '';
-    render({ size: m.size, gen: String(m.gen) }, m.timing);
+    render({ size: m.size, gen: String(m.gen) });
   } else if (m.type === 'bytes') {
     if (m.error) engine.abort(String(m.gen), m.error);
     else engine.bytes({ gen: String(m.gen), offset: m.offset, data: m.data instanceof Uint8Array ? m.data : new Uint8Array(m.data) });
-  } else if (m.type === 'state') {
-    src = m.src;
-    vscode.setState({ ...(vscode.getState() || {}), src });
   } else if (m.type === 'error') {
     show_error(m.message || '');
-  } else if (m.type === 'busy') {
-    bar.classList.toggle('busy', !!m.on);
-  } else if (m.type === 'follow') {
-    setFollow(m.on);
-  } else if (m.type === 'sync') {
-    if (rendering || !doc) pendingSync = m; else applySync(m);
   } else if (m.type === 'goToPage') {
     goToPage(m.page);
   } else if (m.type === 'thumbnails') {
@@ -1048,13 +898,6 @@ window.addEventListener('message', (ev) => {
     const asked = askPassword;
     askPassword = null;
     if (asked) asked(typeof m.password === 'string' ? m.password : null);   // null: やめた（render がエラーとして出す）
-  } else if (m.type === 'stale') {
-    staleText.textContent = m.text || '';
-    staleRun.textContent = m.button || '';
-    staleMark.textContent = m.mark || '';
-    staleMark.title = m.markTitle || '';
-    staleClose.title = m.close || '';
-    staleBar.classList.toggle('on', !!m.text);
   }
 });
 

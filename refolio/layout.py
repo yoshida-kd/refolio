@@ -35,6 +35,8 @@ SKEW_MIN = .05            # degrees; smaller skew is left alone
 # spine are squeezed by 10% or more (test books, 2026-11-28: median 0.82 glyph heights in 2009, 0.44 in 2013, 0.26
 # in 1971; on the images every dewarped page had straighter lines and wider glyphs near the spine, none got worse)
 DEWARP_DY, DEWARP_STRETCH = .3, 1.1
+DEWARP_DY_FAINT = .2      # the same on a faintly printed page (dewarp.faint), whose lines are measured with the pieces of
+                          # a glyph joined
 # how glyphs squeezed near the spine are widened: the larger of the glyph estimate and the shadow estimate per
 # column, at least half the shadow's amount (test book 2009 2026-11-28, glyph width within 2 glyph heights of the
 # spine over the page's typical width, median: 0.46 scanned, 0.71 with the glyph estimate alone, 0.84 with this;
@@ -135,11 +137,12 @@ def analyse(gray, split="auto", prior="spread", dewarp="auto", side=None, deskew
             # the tables only: the page is resampled once, and only when it is dewarped (dw.apply, the same pixels)
             _, mx, _my, info = dw.dewarp(img, spine, render=False, **DEWARP_METHOD)
             dy = info["dy_max"] / max(1.0, info["char_px"])
-            if mx is not None and (dewarp == "on" or dy >= DEWARP_DY or info["stretch_max"] >= DEWARP_STRETCH):
+            least = DEWARP_DY_FAINT if info["faint"] else DEWARP_DY
+            if mx is not None and (dewarp == "on" or dy >= least or info["stretch_max"] >= DEWARP_STRETCH):
                 # lines are moved only where they visibly bend: on a page dewarped for its squeezed glyphs alone,
                 # the line field's fit errors moved each name up or down on its own (test book 2013 180, 2026-11-29:
                 # bend 0.24 glyph heights, straight lines in the scan came out wavy)
-                vertical = bend and (dewarp == "on" or dy >= DEWARP_DY)
+                vertical = bend and (dewarp == "on" or dy >= least)
                 if not vertical:                 # the same tables as dewarp(vertical=False): not measured again
                     _my = dw.level(_my)
                 out = dw.apply(img, mx, _my, (info["width_out"], img.shape[0]))
