@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.7 — refolio 0.2.7
+
+- Page curl on faintly printed pages: the first or last glyphs of the rows at the spine no longer come out sheared.
+  In the binding shadow the paper's grain hid them from the measure, and where few rows reach the spine the bend of a
+  row far up or down the page was given to straight ones.
+- Viewer: words can be selected by dragging over them again.
+
 ## 0.2.6 — refolio 0.2.6
 
 - Page curl: glyphs in the middle of a line are no longer torn. Since 0.2.4, on a few straightened pages of a book, a

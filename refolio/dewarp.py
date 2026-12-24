@@ -18,6 +18,7 @@ FIT_RMS = .1     # _vertical_field: a line off its quadratic by more than this (
 FLAT_FROM = .5   # _vertical_field: lines that end farther than this share of the width from the spine are straight
 BULGE = .25      # _line_samples: a line of 3-4 glyphs whose quadratic turns back this far (glyph heights) is straight
 AGREE = .3       # _agreeing: a line this far (glyph heights) off the lines above and below it is a wrong fit
+NEARBY = 4, 8    # _nearby: how far up or down (glyph heights) a line's bend counts
 FAINT = 1.3      # faint: pixels under 175 over pixels under 150 (flattened) from which a page is faintly printed
 GLYPH_W = 1.15   # _whole_glyphs: the width of one glyph, pieces and all (glyph heights)
 SHORT_NEAR = .25  # _vertical_field: lines that end within this share of the width of the spine may be short
@@ -104,6 +105,35 @@ def _agreeing(samples, most):
     return [[q for q in src if q[0] not in out] for src in samples]
 
 
+def _parted(thin, m, ch):
+    """The mask with the lighter strokes (thin), but what is too big in it to be a glyph as in the mask for normal print
+    (m). In the binding shadow the paper's grain passes 175 too and joins the glyphs into one patch: the first glyphs of
+    the rows were not measured, the field ended before them, and they came out sheared (METI 2008 126_R, 2011 64_R)."""
+    _, lab, st, _ = cv2.connectedComponentsWithStats(thin.astype(np.uint8))
+    big = (st[:, 3] > 1.6 * ch) | (st[:, 2] > 2 * ch)       # text_lines takes nothing bigger
+    big[0] = False
+    return np.where(big[lab], m, thin)
+
+
+def _nearby(dy, samples, ys, ch, spine):
+    """The field with the bend of far lines taken out: column after column toward the spine, a place whose nearest
+    sample in the column is more than NEARBY[0] glyph heights up or down takes the value of the column before it, wholly
+    from NEARBY[1] on. Few lines reach the last columns of a faint page; the bend of one at the foot of the page was
+    given to all, and the last glyphs of straight rows were lifted off them (METI 2008 178_L, 88_L)."""
+    gw = dy.shape[1]
+    order = range(gw) if spine == "right" else range(gw - 1, -1, -1)
+    out, last = dy.copy(), None
+    for gx in order:
+        if last is not None:
+            ref = np.array([q[0] for q in samples[gx]])
+            far = np.abs(ys[:, None] - ref).min(1) / ch if len(ref) else np.full(len(ys), np.inf)
+            t = np.clip((far - NEARBY[0]) / (NEARBY[1] - NEARBY[0]), 0, 1)
+            out[:, gx] = (1 - t) * dy[:, gx] + t * out[:, last]
+        if last is not None or len(samples[gx]) >= 2:
+            last = gx
+    return out
+
+
 def _vertical_field(lines, ch, w, spine, gw, gh, sc, pieces=False):
     """dy on a (gh, gw) grid of the input (STEP spacing, full resolution): input y = output y + dy.
     A quadratic per text line through the bottoms of its glyphs at least .8 high: with the small ones (the furigana
@@ -138,6 +168,8 @@ def _vertical_field(lines, ch, w, spine, gw, gh, sc, pieces=False):
         src = samples[gx] if len(samples[gx]) >= 2 else samples[min(have, key=lambda i: abs(i - gx))]
         src = sorted(src)
         dy[:, gx] = np.interp(ys, [s[0] for s in src], [s[1] for s in src])
+    if pieces:
+        dy = _nearby(dy, samples, ys, ch * sc, spine)
     # smoothed 3 cells both ways. Hardly across (1; 0.2.4 and 0.2.5) kept the curl's last step at the spine a little
     # better, but where the next column of the grid has other lines the field steps too, and glyphs in the middle of
     # a row were torn. Rows with a step over .3 glyph, 3 -> 1: METI 2009 1 -> 12, 2010 0 -> 8, 2013 0 -> 14, 2019 0 -> 3
@@ -232,7 +264,8 @@ def dewarp(gray, spine, scale=2, stretch=True, method="glyphs", k=None, k_min=0.
         # No line across a column's rule: over the wide gap a name joined the title in the next column, a
         # little higher or lower, and both got a bend (METI 2023 8_L, 2022 138_L)
         thin = flat < 175
-        lines = text_lines(thin, ch, spine=spine, near=near, gap=3.6, columns=column_index(thin, ch))
+        columns = column_index(thin, ch)
+        lines = text_lines(_parted(thin, m, ch), ch, spine=spine, near=near, gap=3.6, columns=columns)
     else:
         lines = text_lines(m, ch, spine=spine, near=near, cc=cc)
     gw, gh = -(-W // STEP) + 1, -(-H // STEP) + 1

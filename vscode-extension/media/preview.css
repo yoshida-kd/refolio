@@ -65,6 +65,8 @@ body {
   color: transparent; position: absolute; white-space: pre;
   cursor: text; transform-origin: 0% 0%; user-select: text;
 }
+/* 選んでいる間に広がる .endOfContent より上に（下だと、なぞっても選べない） */
+.textLayer > span { z-index: 1; }
 .textLayer span.ls { position: static; }
 .textLayer span.v { writing-mode: vertical-rl; cursor: vertical-text; }
 .textLayer ::selection { background: rgba(0, 100, 255, .3); color: transparent; }

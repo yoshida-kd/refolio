@@ -606,3 +606,27 @@ def test_a_line_that_bends_against_its_neighbours_is_left_out():
     assert _agreeing(bad, 8) == good                                  # the line is out in all its columns
     few = [[(100, 0.0), (200, 30.0)]]
     assert _agreeing(few, 8) == few                                   # too few lines to say which is wrong
+
+
+def test_glyphs_joined_by_the_shadows_grain_are_parted():
+    from refolio.dewarp import _parted
+    m = np.zeros((200, 300), bool)
+    for x in (20, 60, 100):
+        m[50:78, x:x + 26] = True
+    thin = m.copy()
+    thin[76:82, 20:126] = True                         # grain that joins the three glyphs
+    thin[120:148, 200:226] = True                      # a glyph of light strokes only
+    out = _parted(thin, m, 28)
+    assert (out[:100] == m[:100]).all() and out[120:148, 200:226].all()
+
+
+def test_the_bend_of_a_far_line_is_not_given_to_straight_ones():
+    from refolio.dewarp import _nearby
+    ch, ys = 50, np.arange(200) * 16.
+    # columns 0-9: straight lines all the way down; 10-14 (the spine): one bent line at the foot
+    samples = [[(y, 0.) for y in range(100, 3100, 100)] for _ in range(10)] + [[(3000., -40.), (3100., -40.)] for _ in range(5)]
+    dy = np.zeros((200, 15), np.float32)
+    dy[:, 10:] = -40
+    out = _nearby(dy, samples, ys, ch, "right")
+    assert abs(out[:150]).max() == 0 and (out[188:, 10:] == -40).all()
+    assert (_nearby(dy[:, ::-1], samples[::-1], ys, ch, "left") == out[:, ::-1]).all()
