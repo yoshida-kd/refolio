@@ -17,6 +17,7 @@ from .metrics import char_height, column_index, components, text_lines
 FIT_RMS = .1     # _vertical_field: a line off its quadratic by more than this (glyph heights, rms) is two rows
 FLAT_FROM = .5   # _vertical_field: lines that end farther than this share of the width from the spine are straight
 BULGE = .25      # _line_samples: a line of 3-4 glyphs whose quadratic turns back this far (glyph heights) is straight
+AGREE = .3       # _agreeing: a line this far (glyph heights) off the lines above and below it is a wrong fit
 FAINT = 1.3      # faint: pixels under 175 over pixels under 150 (flattened) from which a page is faintly printed
 GLYPH_W = 1.15   # _whole_glyphs: the width of one glyph, pieces and all (glyph heights)
 SHORT_NEAR = .25  # _vertical_field: lines that end within this share of the width of the spine may be short
@@ -87,6 +88,22 @@ def _line_samples(L, ch, w, spine, gw, sc, samples, window=None, pieces=False):
                 samples[gx].append((ref * sc, d * sc))
 
 
+def _agreeing(samples, most):
+    """samples without the lines that bend otherwise than those around them: in some column off the median of the
+    nearest samples (up to two above, two below, at least 3) by more than `most` pixels. The curl changes slowly down
+    the page; such a line is two rows joined, or a short one of broken glyphs. It is out in all its columns: out in
+    some only, it would leave a step where it ends. On faint pages only, whose lines are joined over wide gaps (METI
+    2022 126_L: one line at -.8 glyph between lines at +.6 and +.45, the last glyph of 内藤康弘 torn off)."""
+    out = set()
+    for src in samples:
+        src = sorted(src)
+        for i, (ref, d) in enumerate(src):
+            by = [q[1] for q in src[max(0, i - 2):i] + src[i + 1:i + 3]]
+            if len(by) >= 3 and abs(d - np.median(by)) > most:
+                out.add(ref)                         # a line has the same ref in every column
+    return [[q for q in src if q[0] not in out] for src in samples]
+
+
 def _vertical_field(lines, ch, w, spine, gw, gh, sc, pieces=False):
     """dy on a (gh, gw) grid of the input (STEP spacing, full resolution): input y = output y + dy.
     A quadratic per text line through the bottoms of its glyphs at least .8 high: with the small ones (the furigana
@@ -110,6 +127,8 @@ def _vertical_field(lines, ch, w, spine, gw, gh, sc, pieces=False):
             _line_samples(L[:, :4], ch, w, spine, gw, sc, samples, end, pieces)
         else:
             _line_samples(L[:, :4], ch, w, spine, gw, sc, samples, pieces=pieces)
+    if pieces:
+        samples = _agreeing(samples, AGREE * ch * sc)
     dy = np.zeros((gh, gw), np.float32)
     have = [i for i in range(gw) if len(samples[i]) >= 2]
     if not have:
@@ -119,11 +138,11 @@ def _vertical_field(lines, ch, w, spine, gw, gh, sc, pieces=False):
         src = samples[gx] if len(samples[gx]) >= 2 else samples[min(have, key=lambda i: abs(i - gx))]
         src = sorted(src)
         dy[:, gx] = np.interp(ys, [s[0] for s in src], [s[1] for s in src])
-    # smoothed down the columns (3 cells), hardly across (1): the curl steepens over the last glyph or two at the
-    # spine, and smoothing across flattened that step, so the last glyphs stayed low or high. Lines off by more than
-    # .15 glyph at the spine end, METI 2009 / 2010 / 2019 / 2014 / 2015: 261 / 290 / 188 / 412 / 437 with 3 both
-    # ways -> 251 / 275 / 166 / 388 / 424 (work/droop/droop.py, 2026-12-18)
-    return cv2.GaussianBlur(dy, (0, 0), sigmaX=1, sigmaY=3), len(have)
+    # smoothed 3 cells both ways. Hardly across (1; 0.2.4 and 0.2.5) kept the curl's last step at the spine a little
+    # better, but where the next column of the grid has other lines the field steps too, and glyphs in the middle of
+    # a row were torn. Rows with a step over .3 glyph, 3 -> 1: METI 2009 1 -> 12, 2010 0 -> 8, 2013 0 -> 14, 2019 0 -> 3
+    # (work/droop/gate/tear.py, 2026-12-24)
+    return cv2.GaussianBlur(dy, (0, 0), 3), len(have)
 
 
 def _horizontal_scale(m, ch, w, spine, sc, reach=.25, max_s=1.6, cc=None):

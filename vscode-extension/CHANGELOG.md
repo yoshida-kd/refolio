@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.6 — refolio 0.2.6
+
+- Page curl: glyphs in the middle of a line are no longer torn. Since 0.2.4, on a few straightened pages of a book, a
+  line could step up or down between two glyphs, or through one. Make those books again with this version. The
+  0.2.4 change behind it is taken back, so normally printed pages are straightened as in 0.2.3.
+- Page curl on faintly printed pages: a line measured wrongly, bending against the lines around it, is left out. The
+  improvement of 0.2.5 on these pages stays.
+
 ## 0.2.5 — refolio 0.2.5
 
 - Page curl on faintly printed pages: the lines of print are found with the lighter strokes too, and the broken pieces

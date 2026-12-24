@@ -419,12 +419,11 @@ def test_layout_images_dewarp_grid_sends_marks_to_the_output(tmp_path):
             p = np.array([at(X, x, y), at(Y, x, y)])
             dist = np.hypot(*(cen - p).T)
             assert dist.min() < 4, (d, x, y, dist.min())
-    # the edges follow the inside (no drift at x = 0; it was hundreds of pixels): within 10 px of the straight
-    # continuation, as the lines now bend most at the spine edge (5.5 px here; 8.7 px since the field is smoothed
-    # hardly across the columns, 2026-12-18, so that it keeps the curl's step over the last glyphs)
+    # the edges follow the inside (no drift at x = 0; it was hundreds of pixels): within 8 px of the straight
+    # continuation, as the lines now bend most at the spine edge (5.5 px here)
     for a in (X, Y):
-        assert np.abs(a[:, 0] - (2 * a[:, 1] - a[:, 2])).max() < 10 and np.abs(a[0] - (2 * a[1] - a[2])).max() < 10
-        assert np.abs(a[:, -1] - (2 * a[:, -2] - a[:, -3])).max() < 10 and np.abs(a[-1] - (2 * a[-2] - a[-3])).max() < 10
+        assert np.abs(a[:, 0] - (2 * a[:, 1] - a[:, 2])).max() < 8 and np.abs(a[0] - (2 * a[1] - a[2])).max() < 8
+        assert np.abs(a[:, -1] - (2 * a[:, -2] - a[:, -3])).max() < 8 and np.abs(a[-1] - (2 * a[-2] - a[-3])).max() < 8
 
 
 def test_layout_images_map_points_to_the_output(tmp_path):
@@ -596,3 +595,14 @@ def test_png_tones_round_trip(tmp_path):
         back = cv2.imread(str(p), cv2.IMREAD_UNCHANGED)
         want = (((g.astype(np.uint16) * 3 + 127) // 255) * 85).astype(np.uint8)
         assert back.dtype == np.uint8 and np.array_equal(back, want)
+
+
+def test_a_line_that_bends_against_its_neighbours_is_left_out():
+    """Faint pages: two rows joined into one line gave the opposite bend and tore a name (METI 2022 126_L)."""
+    from refolio.dewarp import _agreeing
+    good = [[(y, .1 * gx * y / 100) for y in (100, 200, 300, 400, 500)] for gx in range(10)]
+    bad = [src + [(250, -3.0 * gx)] if gx > 4 else src + [(250, 0.0)] for gx, src in enumerate(good)]
+    assert _agreeing(good, 8) == good                                 # a bend that changes down the page stays
+    assert _agreeing(bad, 8) == good                                  # the line is out in all its columns
+    few = [[(100, 0.0), (200, 30.0)]]
+    assert _agreeing(few, 8) == few                                   # too few lines to say which is wrong
